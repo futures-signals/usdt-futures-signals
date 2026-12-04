@@ -1,4 +1,5 @@
 data/okx/
-runs/
+runs/*
+!runs/ledger.json
 __pycache__/
 *.pyc

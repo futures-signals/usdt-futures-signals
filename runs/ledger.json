@@ -1,0 +1,19 @@
+[
+  {
+    "run_id": "20261204T232806Z",
+    "status": "completed",
+    "commit": "5aa3fe09bceef4d13b2fb76f860fb93b2b7a2556",
+    "git_head": "5aa3fe09bceef4d13b2fb76f860fb93b2b7a2556",
+    "judgment_year": 2025,
+    "n_trials": 3,
+    "n_symbols": 30,
+    "out_dir": "/home/runner/work/_temp/run",
+    "verdicts": {
+      "1.5": "FAIL",
+      "2.0": "FAIL",
+      "3.0": "FAIL"
+    },
+    "wording": "did not pass the pre-registered gates",
+    "finished_at": "2026-12-04T23:34:48Z"
+  }
+]
