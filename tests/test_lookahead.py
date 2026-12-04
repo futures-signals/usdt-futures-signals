@@ -170,4 +170,29 @@ class TestEvaluateFixes(unittest.TestCase):
         key = lambda r: (r.get("gate_results") or r.get("gates"))["max_drawdown"]["value"]
         self.assertAlmostEqual(key(a), key(b), places=9)
 
+
+class TestRandomAndWindowDD(unittest.TestCase):
+    def test_random_test_uses_same_run_settings_and_matched_stops(self):
+        from backtest.runner import random_signal_test
+        c = mk(400)
+        res = random_signal_test(c, S(), n_random=10, max_holding_hours=4, run_kwargs={"tick_size": 0.05})
+        self.assertGreater(res["n_real_trades"], 5)
+        self.assertGreater(res["matched_stop_pct"], 0.005)     # real strategy stop is about 1%, not the old fixed 1% by accident
+        self.assertAlmostEqual(res["matched_stop_pct"], 0.01, delta=0.003)
+        self.assertGreater(res["median_random_trades"], 0)
+        self.assertLess(res["median_random_trades"], 3 * res["n_real_trades"])
+    def test_run_kwargs_reach_the_random_arm(self):
+        from backtest.runner import random_signal_test
+        c = mk(400)
+        a = random_signal_test(c, S(), n_random=5, max_holding_hours=4)
+        b = random_signal_test(c, S(), n_random=5, max_holding_hours=4, run_kwargs={"tick_size": 5.0})   # huge floor: entries rejected over cap
+        self.assertEqual(b["n_real_trades"], 0)
+        self.assertGreater(a["n_real_trades"], 0)
+    def test_drawdown_is_per_window_max(self):
+        from backtest.runner import evaluate
+        tr = [{"net_return": -0.10, "entry_ts": i, "exit_ts": i + 1, "period": "tune"} for i in range(1, 4)]
+        tr += [{"net_return": 0.01, "entry_ts": 100 + i, "exit_ts": 101 + i, "period": "judgment"} for i in range(5)]
+        dd = evaluate(tr)["gate_results"]["max_drawdown"]["value"] if "gate_results" in evaluate(tr) else evaluate(tr)["gates"]["max_drawdown"]["value"]
+        self.assertAlmostEqual(dd, 1 - 0.9 ** 3, places=9)
+
 if __name__ == "__main__": unittest.main()

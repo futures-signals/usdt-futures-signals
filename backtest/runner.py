@@ -496,10 +496,12 @@ def random_signal_test(
     settlements=None,
     coverage_start_ts=None,
     coverage_end_ts=None,
+    run_kwargs=None,
 ):
-    real_trades = run_backtest(
-        candles,
-        strategy,
+    """Random signals under the SAME run settings (run_kwargs: regime, universe_gate, tick_size, warmup_hours, start/end ...),
+    with stop/target distances and trade frequency matched to the real strategy's trades (median stop and target distance in %,
+    signal spacing set so the random trade count is about the real count)."""
+    kw = dict(
         trade_size_usd=trade_size_usd,
         max_holding_hours=max_holding_hours,
         slippage_multiplier=slippage_multiplier,
@@ -509,39 +511,41 @@ def random_signal_test(
         coverage_start_ts=coverage_start_ts,
         coverage_end_ts=coverage_end_ts,
     )
+    kw.update(run_kwargs or {})
+    real_trades = run_backtest(candles, strategy, **kw)
     if not real_trades:
         return {"p_value": 1.0, "observed_sharpe": 0.0, "n_random": int(n_random), "n_real_trades": 0}
     observed = _sharpe_per_trade([t["net_return"] for t in real_trades])
+    stop_d = statistics.median(abs(t["stop"] - t["entry_price"]) / t["entry_price"] for t in real_trades)
+    targ_d = statistics.median(abs(t["target"] - t["entry_price"]) / t["entry_price"] for t in real_trades)
+    every_n = max(1, int(len(candles) / max(1, len(real_trades))))
     rng = random.Random(seed)
     count_ge = 0
+    counts = []
     for i in range(int(n_random)):
-        rand_strategy = RandomSignalStrategy(seed=seed + 1000 + i)
-        rand_trades = run_backtest(
-            candles,
-            rand_strategy,
-            trade_size_usd=trade_size_usd,
-            max_holding_hours=max_holding_hours,
-            slippage_multiplier=slippage_multiplier,
-            assumed_rate_per_8h=assumed_rate_per_8h,
-            funding_interval_hours=funding_interval_hours,
-            settlements=settlements,
-            coverage_start_ts=coverage_start_ts,
-            coverage_end_ts=coverage_end_ts,
-        )
+        rand_strategy = RandomSignalStrategy(seed=seed + 1000 + i, every_n=every_n, stop_pct=stop_d, target_pct=targ_d)
+        rand_trades = run_backtest(candles, rand_strategy, **kw)
         if not rand_trades:
             continue
-        s = _sharpe_per_trade([t["net_return"] for t in rand_trades])
-        if s >= observed:
+        counts.append(len(rand_trades))
+        s_ = _sharpe_per_trade([t["net_return"] for t in rand_trades])
+        if s_ >= observed:
             count_ge += 1
     p = (count_ge + 1) / (int(n_random) + 1)
-    return {"p_value": p, "observed_sharpe": observed, "n_random": int(n_random), "n_real_trades": len(real_trades)}
+    return {"p_value": p, "observed_sharpe": observed, "n_random": int(n_random), "n_real_trades": len(real_trades),
+            "median_random_trades": (statistics.median(counts) if counts else 0), "matched_stop_pct": stop_d, "matched_target_pct": targ_d}
 
 def evaluate(trades, n_trials=1, bootstrap=None, random_test=None, gates=None, var_sr=None):
     returns = [float(t["net_return"]) for t in trades]
     n = len(returns)
     sharpe = _sharpe_per_trade(returns) if n >= 2 else 0.0
     pf = _profit_factor(returns)
-    max_dd = _max_drawdown([float(t["net_return"]) for t in sorted(trades, key=lambda t: (t.get("exit_ts", 0), t.get("entry_ts", 0)))])
+    _ordered = sorted(trades, key=lambda t: (t.get("exit_ts", 0), t.get("entry_ts", 0)))
+    _periods = sorted({t.get("period") for t in _ordered if t.get("period")})
+    if _periods:
+        max_dd = max(_max_drawdown([float(t["net_return"]) for t in _ordered if t.get("period") == p]) for p in _periods)
+    else:
+        max_dd = _max_drawdown([float(t["net_return"]) for t in _ordered])
     assumed = sum(1 for t in trades if str(t.get("funding_source", "assumed")) == "assumed")
     assumed_share = (assumed / n) if n else 0.0
     dsr = _deflated_sharpe_value(sharpe, n, n_trials=n_trials, returns=returns, var_sr=var_sr)
@@ -699,7 +703,9 @@ def evaluate_and_log(
     return result
 
 class RandomSignalStrategy:
-    def __init__(self, seed=12345, every_n=50):
+    def __init__(self, seed=12345, every_n=50, stop_pct=0.01, target_pct=0.01):
+        self._stop_pct = float(stop_pct)
+        self._target_pct = float(target_pct)
         self._rng = random.Random(seed)
         self._every_n = int(every_n)
         self._count = 0
@@ -714,11 +720,11 @@ class RandomSignalStrategy:
         close = _candle_close(last)
         side = self._rng.choice(["long", "short"])
         if side == "long":
-            stop = close * 0.99
-            targets = [close * 1.01]
+            stop = close * (1.0 - self._stop_pct)
+            targets = [close * (1.0 + self._target_pct)]
         else:
-            stop = close * 1.01
-            targets = [close * 0.99]
+            stop = close * (1.0 + self._stop_pct)
+            targets = [close * (1.0 - self._target_pct)]
         return {"side": side, "entry_ts": _candle_ts(last) + HOUR_MS, "stop": stop, "targets": targets}
 
 class DummyRandomStrategy(RandomSignalStrategy):
