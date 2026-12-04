@@ -1,0 +1,74 @@
+FUNDING INTERVAL PROBE AT 2026-12-04 11:37 UTC
+
+========== BTC-USDT-SWAP  HTTP:200 code:0 rows:20
+row timestamps (newest first) and fundingRate:
+   2026-12-04 08:00  rate=0.0000359821066954
+   2026-12-04 00:00  rate=0.0000634917504027
+   2026-12-03 16:00  rate=0.0000043907381158
+   2026-12-03 08:00  rate=0.0000086525980923
+   2026-12-03 00:00  rate=0.000024951995154
+   2026-12-02 16:00  rate=0.0000664988835483
+   2026-12-02 08:00  rate=0.0000477229612836
+   2026-12-02 00:00  rate=0.0000838347577787
+   2026-12-01 16:00  rate=0.0000775424219026
+   2026-12-01 08:00  rate=0.0000664510338311
+interval between consecutive rows (hours): [8.0]
+mean |rate| over 20 rows: 0.00004398
+median |rate|: 0.00004861   max |rate|: 0.00008383
+implied settlements per day: 3.0   annualized at mean |rate|: 4.82%
+
+========== ETH-USDT-SWAP  HTTP:200 code:0 rows:20
+row timestamps (newest first) and fundingRate:
+   2026-12-04 08:00  rate=0.0000220177389465
+   2026-12-04 00:00  rate=0.0000815790745748
+   2026-12-03 16:00  rate=-0.0000422780599555
+   2026-12-03 08:00  rate=0.0000036984950572
+   2026-12-03 00:00  rate=0.0000288742225775
+   2026-12-02 16:00  rate=0.0000515929137389
+   2026-12-02 08:00  rate=0.0000176186783387
+   2026-12-02 00:00  rate=0.0000565651952326
+   2026-12-01 16:00  rate=0.0000623198937275
+   2026-12-01 08:00  rate=0.0000235285126204
+interval between consecutive rows (hours): [8.0]
+mean |rate| over 20 rows: 0.00003342
+median |rate|: 0.00003032   max |rate|: 0.00008158
+implied settlements per day: 3.0   annualized at mean |rate|: 3.66%
+
+========== AKE-USDT-SWAP  HTTP:200 code:0 rows:20
+row timestamps (newest first) and fundingRate:
+   2026-12-04 08:00  rate=0.0002467790555351
+   2026-12-04 04:00  rate=0.00005
+   2026-12-04 00:00  rate=0.00005
+   2026-12-03 20:00  rate=0.00005
+   2026-12-03 16:00  rate=0.0001999845623289
+   2026-12-03 12:00  rate=0.00005
+   2026-12-03 08:00  rate=-0.0000855966965824
+   2026-12-03 04:00  rate=0.00005
+   2026-12-03 00:00  rate=0.00005
+   2026-12-02 20:00  rate=0.00005
+interval between consecutive rows (hours): [4.0]
+mean |rate| over 20 rows: 0.00007349
+median |rate|: 0.00005000   max |rate|: 0.00024678
+implied settlements per day: 6.0   annualized at mean |rate|: 16.09%
+
+========== GRAM-USDT-SWAP  HTTP:200 code:0 rows:20
+row timestamps (newest first) and fundingRate:
+   2026-12-04 08:00  rate=0.0000170366968035
+   2026-12-04 04:00  rate=0.0000467571258518
+   2026-12-04 00:00  rate=0.00005
+   2026-12-03 20:00  rate=-0.0001103210266122
+   2026-12-03 16:00  rate=-0.0000176741518499
+   2026-12-03 12:00  rate=-0.0000149597461117
+   2026-12-03 08:00  rate=0.000025536523062
+   2026-12-03 04:00  rate=0.0000134083221752
+   2026-12-03 00:00  rate=0.0000069389733919
+   2026-12-02 20:00  rate=0.00005
+interval between consecutive rows (hours): [4.0]
+mean |rate| over 20 rows: 0.00004114
+median |rate|: 0.00005000   max |rate|: 0.00011032
+implied settlements per day: 6.0   annualized at mean |rate|: 9.01%
+
+---------- current funding-rate rows
+BTC-USDT-SWAP    rate:0.0000579413484639 fundingTime:2026-12-04 16:00 nextFundingTime:2026-12-05 00:00
+AKE-USDT-SWAP    rate:0.0006256897121984 fundingTime:2026-12-04 12:00 nextFundingTime:2026-12-04 16:00
+GRAM-USDT-SWAP   rate:-0.0001444535759327 fundingTime:2026-12-04 12:00 nextFundingTime:2026-12-04 16:00
