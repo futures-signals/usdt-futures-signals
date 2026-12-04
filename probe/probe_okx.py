@@ -38,33 +38,36 @@ def show(label, url):
     print("rows: %d" % len(data))
     if data:
         first, last = data[0], data[-1]
-        print("first: " + json.dumps(first)[:220])
-        print("last: " + json.dumps(last)[:220])
-        if isinstance(first, list) and first and str(first[0]).isdigit():
-            print("first_ts: %s   last_ts: %s" % (iso(first[0]), iso(last[0])))
-        elif isinstance(first, dict) and first.get("fundingTime"):
-            print("first_ts: %s   last_ts: %s" % (iso(first["fundingTime"]), iso(last.get("fundingTime"))))
+        if isinstance(first, dict) and first.get("fundingTime"):
+            print("newest_row_ts: %s   oldest_row_ts: %s" % (iso(first["fundingTime"]), iso(last.get("fundingTime"))))
+            print("sample: " + json.dumps(first)[:180])
+        else:
+            print("first: " + json.dumps(first)[:180])
+            print("last: " + json.dumps(last)[:180])
     print()
 
 
-print("PROBE RUN AT " + datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"))
+print("PROBE 2 RUN AT " + datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC"))
 print()
 
-show("OKX funding rate current BTC-USDT-SWAP",
-     "https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP")
+BASE = "https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=100"
 
-show("OKX funding rate history limit=100 (newest page)",
-     "https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=100")
+# page back from the oldest row of the first page (2026-11-01 08:00 UTC)
+show("after=oldest of page1 (2026-11-01 08:00)", BASE + "&after=1793520000000")
 
-for y in (2025, 2024, 2023, 2022, 2021, 2020):
-    anchor = int(datetime.datetime(y, 1, 1).timestamp() * 1000)
-    show("OKX funding history older than %d-01-01" % y,
-         "https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=100&after=%d" % anchor)
+# how far back does funding history actually go?
+for label, ts in (
+    ("2026-10-01", 1790812800000),
+    ("2026-09-01", 1788220800000),
+    ("2026-07-01", 1782864000000),
+    ("2026-01-01", 1767225600000),
+    ("2025-06-01", 1748736000000),
+):
+    show("after=%s" % label, BASE + "&after=%d" % ts)
 
-for bar in ("1H", "15m"):
-    show("OKX recent candles %s limit=300" % bar,
-         "https://www.okx.com/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=%s&limit=300" % bar)
-    for y in (2025, 2024, 2023, 2022, 2021, 2020, 2019):
-        anchor = int(datetime.datetime(y, 1, 1).timestamp() * 1000)
-        show("OKX history candles %s older than %d-01-01" % (bar, y),
-             "https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=%s&after=%d&limit=3" % (bar, anchor))
+# other pagination direction
+show("before=2026-11-15 00:00", BASE + "&before=1763164800000")
+
+# sanity: a different instrument to see whether the window is per-instrument
+show("ETH-USDT-SWAP after=2026-01-01",
+     "https://www.okx.com/api/v5/public/funding-rate-history?instId=ETH-USDT-SWAP&limit=100&after=1767225600000")
