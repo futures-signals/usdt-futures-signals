@@ -1,0 +1,28 @@
+[
+  {
+    "symbol": "TEST2",
+    "market_regime": "TREND_UP",
+    "coin_regime": "TREND_UP",
+    "strategy_attempted": "NO_TRADE",
+    "reason": "at_index 99 يشير لشمعة غير مغلقة (len=100) - Lookahead مرفوض",
+    "evidences": {
+      "adx": 30.0,
+      "ema_slope": 1.0,
+      "atr_percentile": 50.0
+    },
+    "rejected_at": "unknown"
+  },
+  {
+    "symbol": "TEST3",
+    "market_regime": "TREND_UP",
+    "coin_regime": "TREND_DOWN",
+    "strategy_attempted": "NO_TRADE",
+    "reason": "NO_TRADE - market=TREND_UP coin=TREND_DOWN resolved=NO_TRADE",
+    "evidences": {
+      "adx": 30.0,
+      "ema_slope": 1.0,
+      "atr_percentile": 50.0
+    },
+    "rejected_at": "unknown"
+  }
+]

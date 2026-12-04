@@ -1,0 +1,82 @@
+# .github/workflows/test-sources.yml
+# اختبار مصادر البيانات - يتشغل أول حاجة قبل أي كود تاني
+# الهدف: نثبت إن Bybit Bytick و OKX و Binance Data API شغالين من GitHub Actions
+# لو أي مصدر فشل، هنعرف قبل ما نبني Scanner عليه
+
+name: Test Data Sources
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-Bybit-bytick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test Bybit Bytick - Tickers
+        continue-on-error: true
+        run: |
+          echo "=== Bybit Bytick Tickers ==="
+          curl -s -o /tmp/bybit_tickers.json -w "HTTP:%{http_code} SIZE:%{size_download}\n" "https://api.bytick.com/v5/market/tickers?category=linear&symbol=BTCUSDT"
+          echo "First 150 chars:"
+          head -c 150 /tmp/bybit_tickers.json; echo ""
+          echo "Full size check:"
+          wc -c /tmp/bybit_tickers.json
+
+      - name: Test Bybit Bytick - Klines 1H
+        continue-on-error: true
+        run: |
+          echo "=== Bybit Bytick Klines 1H ==="
+          curl -s -o /tmp/bybit_1h.json -w "HTTP:%{http_code} SIZE:%{size_download}\n" "https://api.bytick.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=60&limit=10"
+          python3 -c "import json; d=json.load(open('/tmp/bybit_1h.json')); print('retCode:', d.get('retCode'), 'retMsg:', d.get('retMsg'), 'candles:', len(d.get('result',{}).get('list',[])))"
+          head -c 150 /tmp/bybit_1h.json; echo ""
+
+      - name: Test Bybit Bytick - Klines 15m
+        continue-on-error: true
+        run: |
+          echo "=== Bybit Bytick Klines 15m ==="
+          curl -s -o /tmp/bybit_15m.json -w "HTTP:%{http_code} SIZE:%{size_download}\n" "https://api.bytick.com/v5/market/kline?category=linear&symbol=BTCUSDT&interval=15&limit=10"
+          python3 -c "import json; d=json.load(open('/tmp/bybit_15m.json')); print('retCode:', d.get('retCode'), 'candles:', len(d.get('result',{}).get('list',[])))"
+
+      - name: Test Bybit Bytick - Funding
+        continue-on-error: true
+        run: |
+          echo "=== Bybit Bytick Funding ==="
+          curl -s -o /tmp/bybit_funding.json -w "HTTP:%{http_code} SIZE:%{size_download}\n" "https://api.bytick.com/v5/market/funding/history?category=linear&symbol=BTCUSDT&limit=5"
+          python3 -c "import json; d=json.load(open('/tmp/bybit_funding.json')); print('retCode:', d.get('retCode'), 'funding points:', len(d.get('result',{}).get('list',[])))"
+          head -c 150 /tmp/bybit_funding.json; echo ""
+
+  test-okx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test OKX - Tickers
+        continue-on-error: true
+        run: |
+          echo "=== OKX Tickers ==="
+          curl -s -o /tmp/okx.json -w "HTTP:%{http_code} SIZE:%{size_download}\n" "https://www.okx.com/api/v5/market/tickers?instType=SWAP&instId=BTC-USDT-SWAP"
+          head -c 150 /tmp/okx.json; echo ""
+      - name: Test OKX - Candles 1H
+        continue-on-error: true
+        run: |
+          echo "=== OKX Candles 1H ==="
+          curl -s -o /tmp/okx_c.json -w "HTTP:%{http_code} SIZE:%{size_download}\n" "https://www.okx.com/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=10"
+          python3 -c "import json; d=json.load(open('/tmp/okx_c.json')); print('code:', d.get('code'), 'candles:', len(d.get('data',[])))"
+
+  test-binance-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Test Binance Data API - Klines 1H
+        continue-on-error: true
+        run: |
+          echo "=== Binance Data API Klines ==="
+          curl -s -o /tmp/binance.json -w "HTTP:%{http_code} SIZE:%{size_download}\n" "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=10"
+          python3 -c "import json; d=json.load(open('/tmp/binance.json')); print('candles:', len(d) if isinstance(d, list) else d)"
+          head -c 150 /tmp/binance.json; echo ""
+      - name: Test Binance Data API - Funding
+        continue-on-error: true
+        run: |
+          echo "=== Binance Data API Funding ==="
+          curl -s -o /tmp/binance_f.json -w "HTTP:%{http_code} SIZE:%{size_download}\n" "https://data-api.binance.vision/api/v3/fundingRate?symbol=BTCUSDT&limit=5"
+          head -c 150 /tmp/binance_f.json; echo ""

@@ -1,0 +1,36 @@
+name: Scanner - Every Hour
+
+on:
+  schedule:
+    - cron: '0 * * * *'
+  workflow_dispatch:
+
+jobs:
+  scanner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install requests
+
+      - name: Run Scanner - Build Universe + Filter 1H
+        run: |
+          python scanner/main_scanner.py
+        env:
+          PYTHONPATH: .
+
+      - name: Commit Universe + Watchlist
+        run: |
+          git config user.name "scanner-bot"
+          git config user.email "scanner-bot@github.com"
+          git add public/universe.json public/watchlist.json public/status.json
+          git diff --cached --quiet || git commit -m "Scanner update $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push || echo "No changes or push failed"

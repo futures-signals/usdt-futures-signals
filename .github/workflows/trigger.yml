@@ -1,0 +1,36 @@
+name: Trigger Checker - Every 15 min
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install requests
+
+      - name: Run Trigger - Check Watchlist on 15m
+        run: |
+          python scanner/main_trigger.py
+        env:
+          PYTHONPATH: .
+
+      - name: Commit Signals + History
+        run: |
+          git config user.name "trigger-bot"
+          git config user.email "trigger-bot@github.com"
+          git add public/signals.json public/history.json public/status.json
+          git diff --cached --quiet || git commit -m "Trigger update $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push || echo "No changes or push failed"
