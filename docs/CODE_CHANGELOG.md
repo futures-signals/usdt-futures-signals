@@ -3,6 +3,33 @@
 Every entry states what changed, why, what proves it, and whether it can affect a result.
 No real-data run exists at any of these entries, so no trial is added to N by any of them.
 
+## 2026-12-04 22:50 EET — assumed-funding stress runs wired, run entry point and ledger
+
+**Why.** The owner approved the real-data run and asked for the 1x/3x funding stress runs to be wired first
+(relayed by main 22:41 EET). Appendix A addendum 2 records the authorisation, the threshold (p < 0.05 with
+0.0167 shown beside it), and the stress rule.
+
+**Changed**
+
+| file | change |
+|---|---|
+| `backtest/runner.py` | `scale_assumed_funding(trades, multiplier)`: cost stress on assumed funding only, real-funded trades untouched, `net_return` rebuilt from gross and fees. |
+| `backtest/pipeline.py` | `funding_stress=(1.0, 3.0)`: the base is evaluated as before, then each stress multiplier is evaluated on the same trades with the random null stressed identically. Stress results are logged with `counts_as_trial: false` and never enter N. `verdict_all_stress` requires the base and every stress to pass. |
+| `backtest/random_gate.py` | `funding_multiplier` parameter: the same multiplier is applied to the real arm and to every null replication. |
+| `tools/run_okx_run.py` | **new.** `fetch` (OKX candles + tick sizes) and `run` (frozen pipeline, results, summary, ledger). Refuses without the owner's go, without a commit, on a dirty tree, on a commit that does not match HEAD, on a wrong judgment year, on a second completed 2025 run, and on a failing integrity check. |
+| `tests/test_funding_stress.py` | **new.** 5 tests, including equality with a real 3x re-run. |
+| `tests/test_run_entry.py` | **new.** 11 tests, guards plus an end-to-end synthetic run. |
+| `tests/test_pipeline.py` | asserts the stress entries exist, are marked not-trials, never improve total net, and do not change N. |
+| `tests/test_random_gate.py` | asserts the funding multiplier stresses both arms. |
+
+**Reconciled with the repo commit 822ae84.** Removed `backtest/_new_block.py` (scratch), removed
+`funding_cost` / `SETTLEMENT_HOURS_UTC` and `TestFundingCost` from `data/okx_client.py` and its test
+(`data/funding.py` is the single implementation), and dropped the old v1.0 `docs/PREREGISTRATION.md`.
+
+**Proof.** Full suite 192 tests pass. No real-data run exists.
+
+**Effect on N.** None. Stress runs are not trials.
+
 ## 2026-12-04 22:38 EET — random-signal gate wired, shared trade simulator, demo shell
 
 **Why.** The owner's answers on the run plan (relayed by main at 22:29 EET): build the random-signal

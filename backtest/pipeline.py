@@ -22,7 +22,7 @@ class IntegrityError(Exception):
 def run_pipeline(candles_by_symbol, tick_size_by_symbol, trial_log_path, periods=None, targets=(1.5, 2.0, 3.0),
                  n_prior_trials=0, settlements_by_symbol=None, allow_real_run=False, btc_symbol="BTCUSDT",
                  warmup_hours=240, embargo_hours=24, bootstrap_iter=2000, regime_variant="v2_inputs_based", require_regime="TREND_UP",
-                 random_draws=None, random_seed=None):
+                 random_draws=None, random_seed=None, funding_stress=(1.0, 3.0)):
     if not allow_real_run:
         raise PermissionError("allow_real_run is False: no real-data run before the owner approves (PREREG 18.14)")
     periods = periods or R.PERIODS
@@ -58,26 +58,49 @@ def run_pipeline(candles_by_symbol, tick_size_by_symbol, trial_log_path, periods
     if var_sr is not None and var_sr <= 0:
         var_sr = None
     out = {"n_trials": n_total, "var_sr": var_sr, "targets": {}, "regime_stats": {k: dict(v) for k, v in getattr(R.run_walk_forward, "last_stats", {}).items()}}
-    for r, kept in per_trial.items():
-        boot = R.bootstrap_mean_zero([t["net_return"] for t in kept], n_iter=bootstrap_iter) if len(kept) >= 2 else None
-        rand = random_gate.random_signal_gate(
-            kept, windows,
-            n_random=random_gate.DEFAULT_DRAWS if random_draws is None else random_draws,
-            seed=random_gate.DEFAULT_SEED if random_seed is None else random_seed,
-            costs=rand_costs,
-        )
-        ev = R.evaluate(kept, n_trials=n_total, bootstrap=boot, random_test=rand, var_sr=var_sr)
-        sized, sstats = apply_sizing(kept)
+    draws = random_gate.DEFAULT_DRAWS if random_draws is None else random_draws
+    seed = random_gate.DEFAULT_SEED if random_seed is None else random_seed
+
+    def evaluate_set(trades_set, rand):
+        """Full gate table on one set of trades, with the sized drawdown replacing the full-size one (PREREG 18.3)."""
+        boot = R.bootstrap_mean_zero([t["net_return"] for t in trades_set], n_iter=bootstrap_iter) if len(trades_set) >= 2 else None
+        ev = R.evaluate(trades_set, n_trials=n_total, bootstrap=boot, random_test=rand, var_sr=var_sr)
+        sized, sstats = apply_sizing(trades_set)
         sdd = sized_max_drawdown(sized)
-        # replace the full-size drawdown gate by the sized one (PREREG 18.3)
         g = ev["gates"]["max_drawdown"]; g["value"] = sdd; g["passed"] = sdd < 0.25
         g["reason"] = "sized max drawdown (worst period) %.4f, need < 0.25" % sdd
         ev["verdict"] = "PASS" if all(x["passed"] for x in ev["gates"].values()) else "FAIL"
+        return ev, sdd, sstats, len(sized)
+
+    for r, kept in per_trial.items():
+        rand = random_gate.random_signal_gate(kept, windows, n_random=draws, seed=seed, costs=rand_costs)
+        ev, sdd, sstats, n_sized = evaluate_set(kept, rand)
+        # assumed-funding cost stress (PREREG 10.8): same signals, same everything, only the assumed funding rate
+        # multiplied. Logged as a stress run, never counted in N (owner decision 2026-12-04, Appendix A A.6.1).
+        stress = {}
+        for mult in funding_stress:
+            m = float(mult)
+            if m == 1.0:
+                continue
+            kept_m = R.scale_assumed_funding(kept, m)
+            rand_m = random_gate.random_signal_gate(kept, windows, n_random=draws, seed=seed, costs=rand_costs, funding_multiplier=m)
+            ev_m, sdd_m, _sstats_m, n_sized_m = evaluate_set(kept_m, rand_m)
+            key = "%.1fx" % m
+            stress[key] = {"funding_multiplier": m, "evaluation": ev_m, "random_test": rand_m,
+                           "sized_max_drawdown": sdd_m, "sized_trades": n_sized_m, "counts_as_trial": False}
+            R.append_trial_log({"candidate": "strategy1_breakout_retest_R%s" % r, "kind": "funding_stress",
+                                "funding_multiplier": m, "counts_as_trial": False,
+                                "n_trades": ev_m["n_trades"], "sharpe_per_trade": ev_m["sharpe_per_trade"],
+                                "verdict": ev_m["verdict"]}, trial_log_path)
         rows = subperiod_blocks(kept, periods, 2)
-        out["targets"][r] = {"evaluation": ev, "sized_trades": len(sized), "sizing_stats": sstats, "sized_max_drawdown": sdd,
+        verdict_all = ev["verdict"] == "PASS" and all(v["evaluation"]["verdict"] == "PASS" for v in stress.values())
+        out["targets"][r] = {"evaluation": ev, "sized_trades": n_sized, "sizing_stats": sstats, "sized_max_drawdown": sdd,
                              "by_regime": report_by_regime(kept), "blocks": rows, "block_rule": block_rule(rows) if rows else None,
-                             "random_test": rand,
-                             "note": "random-signal gate wired from backtest/random_gate.py (matched null, PREREG 10.4)"}
+                             "random_test": rand, "funding_stress": stress, "verdict_all_stress": "PASS" if verdict_all else "FAIL",
+                             "note": "random-signal gate wired from backtest/random_gate.py (matched null, PREREG 10.4); "
+                                     "a target passes only if the base and every funding stress pass"}
     out["correlation"] = correlation_matrix({"R%s" % r: daily_pnl_series(k) for r, k in per_trial.items()})
-    out["wording"] = "passed pre-registered gates, not yet proven" if any(v["evaluation"]["verdict"] == "PASS" for v in out["targets"].values()) else "did not pass the pre-registered gates"
+    out["funding_stress"] = [float(m) for m in funding_stress]
+    out["verdict_rule"] = "a target passes only if the 1x base and every funding stress pass (PREREG 10.8)"
+    out["wording"] = "passed pre-registered gates, not yet proven" if any(v["verdict_all_stress"] == "PASS" for v in out["targets"].values()) else "did not pass the pre-registered gates"
     return out

@@ -132,11 +132,14 @@ def null_trades_for_group(window, valid, donors, count, rng, costs, tick_size=No
 def _median(values):
     return float(statistics.median(values)) if values else 0.0
 
-def random_signal_gate(real_trades, windows, n_random=DEFAULT_DRAWS, seed=DEFAULT_SEED, costs=None):
-    """Matched random-entry null over the real result. Returns p_value plus the numbers behind it."""
+def random_signal_gate(real_trades, windows, n_random=DEFAULT_DRAWS, seed=DEFAULT_SEED, costs=None, funding_multiplier=1.0):
+    """Matched random-entry null over the real result. Returns p_value plus the numbers behind it.
+    funding_multiplier > 1 stresses assumed funding on BOTH arms, so the comparison stays like for like."""
     cfg = dict(DEFAULT_COSTS)
     cfg.update(costs or {})
     real_trades = list(real_trades or [])
+    if float(funding_multiplier) != 1.0:
+        real_trades = R.scale_assumed_funding(real_trades, funding_multiplier)
     returns = [float(t["net_return"]) for t in real_trades]
     observed = R._sharpe_per_trade(returns) if len(returns) >= 2 else 0.0
     plan = []
@@ -162,6 +165,7 @@ def random_signal_gate(real_trades, windows, n_random=DEFAULT_DRAWS, seed=DEFAUL
         "groups": len(plan),
         "groups_without_window": missing,
         "method": "matched random entry: same count per symbol and period, same geometry distribution, same costs (PREREG 10.4)",
+        "funding_multiplier": float(funding_multiplier),
     }
     if not plan or len(returns) < 2:
         out = dict(base)
@@ -182,6 +186,8 @@ def random_signal_gate(real_trades, windows, n_random=DEFAULT_DRAWS, seed=DEFAUL
                 tick_size=(cfg["tick_size_by_symbol"] or {}).get(symbol),
                 settlements=(cfg["settlements_by_symbol"] or {}).get(symbol),
             ))
+        if float(funding_multiplier) != 1.0:
+            pooled = R.scale_assumed_funding(pooled, funding_multiplier)
         counts.append(len(pooled))
         if rep == 0:
             first_holding = [(float(t["exit_ts"]) - float(t["entry_ts"])) / R.HOUR_MS for t in pooled]

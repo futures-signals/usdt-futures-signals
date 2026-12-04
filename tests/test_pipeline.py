@@ -42,8 +42,13 @@ class T(unittest.TestCase):
             out = run_pipeline(data(), TICK, log, periods=PER, allow_real_run=True, bootstrap_iter=200, n_prior_trials=2, warmup_hours=100, require_regime=None, random_draws=20)   # None: wiring test only, the regime gate is covered elsewhere
             with open(log) as f:
                 entries = json.load(f)
-            self.assertEqual(len(entries), 3)                         # one logged trial per target R
-            self.assertEqual(out["n_trials"], 5)                      # 2 prior + 3
+            trial_entries = [e for e in entries if e.get("counts_as_trial", True) is not False]
+            stress_entries = [e for e in entries if e.get("kind") == "funding_stress"]
+            self.assertEqual(len(trial_entries), 3)                   # one logged trial per target R
+            self.assertEqual(len(stress_entries), 3)                  # 3 targets x 1 stress multiplier
+            self.assertTrue(all(e["counts_as_trial"] is False for e in stress_entries))
+            self.assertEqual(out["n_trials"], 5)                      # 2 prior + 3; stress runs never add to N
+            self.assertEqual(out["funding_stress"], [1.0, 3.0])
             self.assertEqual(set(out["targets"]), {1.5, 2.0, 3.0})
             for r, v in out["targets"].items():
                 self.assertIn(v["evaluation"]["verdict"], ("PASS", "FAIL"))
@@ -51,6 +56,11 @@ class T(unittest.TestCase):
                 self.assertIsNotNone(v["evaluation"]["gates"]["random_signal"]["value"])
                 self.assertIn("p_value", v["random_test"])
                 self.assertEqual(v["random_test"]["n_real_trades"], v["evaluation"]["n_trades"])
+                # assumed-funding stress (PREREG 10.8): reported next to the base, never counted in N
+                self.assertIn("3.0x", v["funding_stress"])
+                self.assertFalse(v["funding_stress"]["3.0x"]["counts_as_trial"])
+                self.assertLessEqual(v["funding_stress"]["3.0x"]["evaluation"]["total_net"], v["evaluation"]["total_net"] + 1e-12)
+                self.assertIn(v["verdict_all_stress"], ("PASS", "FAIL"))
                 self.assertEqual(len(v["blocks"]), 6)
             self.assertIn("R1.5", out["correlation"])
             self.assertTrue(out["wording"].startswith(("passed", "did not")))

@@ -176,6 +176,21 @@ class TestGateResult(unittest.TestCase):
         out = G.random_signal_gate(real, windows, n_random=10, seed=13, costs={})
         self.assertEqual(out["median_random_trades"], len(real))
 
+class TestFundingStressArm(unittest.TestCase):
+    def test_multiplier_stresses_the_real_and_the_null_arm_together(self):
+        candles = path(700, seed=61)
+        real, windows = real_and_windows(candles, EveryN(40))
+        a = G.random_signal_gate(real, windows, n_random=20, seed=5, costs={})
+        b = G.random_signal_gate(real, windows, n_random=20, seed=5, costs={}, funding_multiplier=3.0)
+        stressed = R.scale_assumed_funding(real, 3.0)
+        expected = R._sharpe_per_trade([t["net_return"] for t in stressed])
+        self.assertAlmostEqual(b["observed_sharpe"], expected, places=12)
+        self.assertNotEqual(b["observed_sharpe"], a["observed_sharpe"])
+        self.assertNotEqual(b["null_sharpe_mean"], a["null_sharpe_mean"])   # the null is stressed too
+        self.assertEqual(a["n_real_trades"], b["n_real_trades"])
+        self.assertEqual(b["funding_multiplier"], 3.0)
+        self.assertEqual(a["funding_multiplier"], 1.0)
+
 class TestGateThreshold(unittest.TestCase):
     def test_default_threshold_is_the_recorded_choice(self):
         trades = [{"net_return": 0.01, "funding_source": "real", "period": "judgment"} for _ in range(5)]

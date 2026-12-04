@@ -386,6 +386,24 @@ def run_backtest(
         trades.append(tr)
     return trades
 
+def scale_assumed_funding(trades, multiplier):
+    """Cost stress on ASSUMED funding only (PREREG 10.8, 18.1). Real-funded trades are untouched.
+
+    Funding enters a trade only as a subtraction from the gross return; it never moves the entry, the exit
+    or the position size. Scaling the assumed rate therefore equals re-running the same signals with that
+    rate, which is why the stress can be computed from the 1x trades instead of re-running the backtest.
+    net_return is rebuilt from gross and fees rather than from the old net, so repeated scaling cannot drift.
+    """
+    m = float(multiplier)
+    out = []
+    for t in trades:
+        tr = dict(t)
+        if str(t.get("funding_source", "assumed")) == "assumed":
+            tr["funding_cost"] = float(t.get("funding_cost", 0.0)) * m
+            tr["net_return"] = float(t["gross_return"]) - float(t["fees"]) - tr["funding_cost"]
+        out.append(tr)
+    return out
+
 def make_universe_gate_factory(candles_by_symbol, min_turnover_usd=60_000_000, lookback_hours=24):
     """Builds the point-in-time universe once per decision time and shares it across symbols. Returns gate_for(symbol) -> gate(decision_ts)."""
     import bisect

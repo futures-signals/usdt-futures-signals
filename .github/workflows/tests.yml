@@ -149,3 +149,13 @@ jobs:
 
       - name: App lock tests
         run: node --test app/tests/gate.test.mjs
+
+      - name: Funding stress tests
+        run: python3 -m unittest tests.test_funding_stress -v
+        env:
+          PYTHONPATH: .
+
+      - name: Run entry point tests
+        run: python3 -m unittest tests.test_run_entry -v
+        env:
+          PYTHONPATH: .
