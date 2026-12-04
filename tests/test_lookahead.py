@@ -144,4 +144,30 @@ class TestWarmup(unittest.TestCase):
         self.assertTrue(tr)
         self.assertTrue(all(t["entry_ts"] > 60 * HOUR_MS for t in tr))
 
+
+class TestEvaluateFixes(unittest.TestCase):
+    def test_dsr_is_computed_not_none(self):
+        from backtest.runner import _deflated_sharpe_value
+        import random
+        r = random.Random(1); x = [r.gauss(0.004, 0.02) for _ in range(300)]
+        sr = sum(x) / len(x) / (sum((v - sum(x)/len(x))**2 for v in x) / (len(x) - 1)) ** 0.5
+        p1 = _deflated_sharpe_value(sr, len(x), 1, returns=x)
+        self.assertIsNotNone(p1); self.assertTrue(0 < p1 < 1)
+        self.assertIsNone(_deflated_sharpe_value(sr, len(x), 10, returns=x))          # var_sr unknown: no guessing
+        p10 = _deflated_sharpe_value(sr, len(x), 10, returns=x, var_sr=0.01)
+        self.assertLess(p10, p1)                                                       # more trials deflate
+    def test_drawdown_is_ordered_by_time_not_by_symbol(self):
+        from backtest.runner import evaluate
+        # symbol A trades are early losses then gains; symbol B opposite. Time order: the big losses are NOT consecutive
+        tr = [
+            {"net_return": -0.20, "entry_ts": 1, "exit_ts": 2, "period": "judgment"},
+            {"net_return": 0.25, "entry_ts": 3, "exit_ts": 4, "period": "judgment"},
+            {"net_return": -0.20, "entry_ts": 5, "exit_ts": 6, "period": "judgment"},
+            {"net_return": 0.25, "entry_ts": 7, "exit_ts": 8, "period": "judgment"},
+        ]
+        shuffled = [tr[0], tr[2], tr[1], tr[3]]   # per-symbol order would put both losses first
+        a = evaluate(tr); b = evaluate(shuffled)
+        key = lambda r: (r.get("gate_results") or r.get("gates"))["max_drawdown"]["value"]
+        self.assertAlmostEqual(key(a), key(b), places=9)
+
 if __name__ == "__main__": unittest.main()

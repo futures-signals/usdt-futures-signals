@@ -44,24 +44,35 @@ def _load_dsr():
         except ImportError:
             return None
 
-def _deflated_sharpe_value(sharpe_per_trade, n_trades, n_trials=1):
+def _deflated_sharpe_value(sharpe_per_trade, n_trades, n_trials=1, returns=None, var_sr=None):
+    """DSR via backtest/deflated_sharpe.py (Bailey & Lopez de Prado). Needs the returns (skew, kurtosis).
+    n_trials == 1: probabilistic Sharpe vs 0 (no deflation). n_trials >= 2 needs var_sr = variance of Sharpe across trials,
+    otherwise returns None (gate cannot pass). Never guesses var_sr."""
+    import math
+    import statistics as st
+    if returns is None or len(returns) < 4 or n_trades < 4:
+        return None
+    mean = sum(returns) / len(returns)
+    m2 = sum((x - mean) ** 2 for x in returns) / len(returns)
+    if m2 <= 0:
+        return None
+    m3 = sum((x - mean) ** 3 for x in returns) / len(returns)
+    m4 = sum((x - mean) ** 4 for x in returns) / len(returns)
+    skew = m3 / (m2 ** 1.5)
+    kurt = m4 / (m2 ** 2)
+    sr = float(sharpe_per_trade)
+    if int(n_trials) <= 1:
+        inside = 1.0 - skew * sr + (kurt - 1.0) / 4.0 * sr * sr
+        if inside <= 0:
+            return None
+        return float(st.NormalDist().cdf(sr * math.sqrt(n_trades - 1) / math.sqrt(inside)))
+    if var_sr is None or var_sr <= 0:
+        return None
     fn = _load_dsr()
     if fn is None:
         return None
     try:
-        return float(fn(sharpe_per_trade, n_trades, n_trials))
-    except TypeError:
-        pass
-    try:
-        return float(fn(sharpe=sharpe_per_trade, n=n_trades, n_trials=n_trials))
-    except TypeError:
-        pass
-    try:
-        return float(fn(sharpe_per_trade, n_trials, n_trades))
-    except TypeError:
-        pass
-    try:
-        return float(fn(sharpe_per_trade))
+        return float(fn(sr, int(n_trials), int(n_trades), float(var_sr), skew, kurt)[1])
     except Exception:
         return None
 
@@ -525,15 +536,15 @@ def random_signal_test(
     p = (count_ge + 1) / (int(n_random) + 1)
     return {"p_value": p, "observed_sharpe": observed, "n_random": int(n_random), "n_real_trades": len(real_trades)}
 
-def evaluate(trades, n_trials=1, bootstrap=None, random_test=None, gates=None):
+def evaluate(trades, n_trials=1, bootstrap=None, random_test=None, gates=None, var_sr=None):
     returns = [float(t["net_return"]) for t in trades]
     n = len(returns)
     sharpe = _sharpe_per_trade(returns) if n >= 2 else 0.0
     pf = _profit_factor(returns)
-    max_dd = _max_drawdown(returns)
+    max_dd = _max_drawdown([float(t["net_return"]) for t in sorted(trades, key=lambda t: (t.get("exit_ts", 0), t.get("entry_ts", 0)))])
     assumed = sum(1 for t in trades if str(t.get("funding_source", "assumed")) == "assumed")
     assumed_share = (assumed / n) if n else 0.0
-    dsr = _deflated_sharpe_value(sharpe, n, n_trials=n_trials)
+    dsr = _deflated_sharpe_value(sharpe, n, n_trials=n_trials, returns=returns, var_sr=var_sr)
     if gates is None:
         gates = {
             "min_trades_total": 120,
