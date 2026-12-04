@@ -12,7 +12,7 @@ from data.funding import (
     funding_cost,
     funding_cost_auto,
     funding_cost_detailed,
-    generate_settlement_times,
+    generate_settlement_times
 )
 
 
@@ -236,6 +236,21 @@ class TestFundingCost(unittest.TestCase):
             funding_cost("long", self.DAY0 + self.H, self.DAY0, [])
 
 
+class TestFundingGapDetection(unittest.TestCase):
+    D = 1704067200000
+    def test_gap_in_settlements_falls_back_to_assumed(self):
+        H = HOUR_MS
+        full = [(self.D + i * 8 * H, 0.0001) for i in range(10)]
+        gappy = [x for i, x in enumerate(full) if i not in (3, 4)]
+        r = funding_cost_auto("long", self.D + 1 * H, self.D + 70 * H, gappy, 0.0001, coverage_start_ts=self.D, coverage_end_ts=self.D + 80 * H)
+        self.assertEqual(r["funding_source"], "assumed")
+        ok = funding_cost_auto("long", self.D + 1 * H, self.D + 70 * H, full, 0.0001, coverage_start_ts=self.D, coverage_end_ts=self.D + 80 * H)
+        self.assertEqual(ok["funding_source"], "real")
+    def test_empty_list_with_declared_coverage_is_not_real(self):
+        r = funding_cost_auto("long", self.D + 1, self.D + 30 * HOUR_MS, [], 0.0001, coverage_start_ts=self.D, coverage_end_ts=self.D + 40 * HOUR_MS)
+        self.assertEqual(r["funding_source"], "assumed")
+
+
 class TestSettlementSpacing(unittest.TestCase):
     """Every gap between consecutive real settlements must be 1, 2, 4 or 8 hours."""
 
@@ -251,51 +266,34 @@ class TestSettlementSpacing(unittest.TestCase):
         gaps = self._gaps(times)
         self.assertTrue(gaps, "need at least two settlements to check spacing")
         for gap in gaps:
-            self.assertIn(
-                gap,
-                self.ALLOWED_GAPS_MS,
-                "gap of %s ms (%s h) is not 1, 2, 4 or 8 hours" % (gap, gap / float(HOUR_MS)),
-            )
+            self.assertIn(gap, self.ALLOWED_GAPS_MS,
+                          "gap of %s ms (%s h) is not 1, 2, 4 or 8 hours" % (gap, gap / float(HOUR_MS)))
         return gaps
 
     def test_generated_schedules_are_uniform_and_allowed(self):
         for interval_hours in SUPPORTED_INTERVAL_HOURS:
             times = generate_settlement_times(self.DAY0, self.DAY0 + 72 * self.H, interval_hours)
-            gaps = self._assert_allowed(times)
-            self.assertEqual(set(gaps), {interval_hours * self.H})
+            self.assertEqual(set(self._assert_allowed(times)), {interval_hours * self.H})
 
     def test_mixed_8h_then_4h_schedule_is_allowed(self):
-        settlements = [
-            (self.DAY0 + 8 * self.H, 0.0001),
-            (self.DAY0 + 16 * self.H, 0.0001),
-            (self.DAY0 + 20 * self.H, 0.0002),
-            (self.DAY0 + 24 * self.H, 0.0002),
-            (self.DAY0 + 28 * self.H, 0.0002),
-        ]
-        gaps = self._assert_allowed([ts for ts, _ in settlements])
-        self.assertEqual(gaps, [8 * self.H, 4 * self.H, 4 * self.H, 4 * self.H])
+        settlements = [(self.DAY0 + 8 * self.H, 0.0001), (self.DAY0 + 16 * self.H, 0.0001),
+                       (self.DAY0 + 20 * self.H, 0.0002), (self.DAY0 + 24 * self.H, 0.0002),
+                       (self.DAY0 + 28 * self.H, 0.0002)]
+        self.assertEqual(self._assert_allowed([ts for ts, _ in settlements]),
+                         [8 * self.H, 4 * self.H, 4 * self.H, 4 * self.H])
 
     def test_escalating_8h_4h_2h_1h_schedule_is_allowed(self):
-        settlements = [
-            self.DAY0,
-            self.DAY0 + 8 * self.H,
-            self.DAY0 + 12 * self.H,
-            self.DAY0 + 14 * self.H,
-            self.DAY0 + 15 * self.H,
-            self.DAY0 + 16 * self.H,
-        ]
-        gaps = self._assert_allowed(settlements)
-        self.assertEqual(gaps, [8 * self.H, 4 * self.H, 2 * self.H, 1 * self.H, 1 * self.H])
+        times = [self.DAY0, self.DAY0 + 8 * self.H, self.DAY0 + 12 * self.H,
+                 self.DAY0 + 14 * self.H, self.DAY0 + 15 * self.H, self.DAY0 + 16 * self.H]
+        self.assertEqual(self._assert_allowed(times), [8 * self.H, 4 * self.H, 2 * self.H, 1 * self.H, 1 * self.H])
 
     def test_a_three_hour_gap_is_rejected(self):
-        times = [self.DAY0, self.DAY0 + 8 * self.H, self.DAY0 + 11 * self.H]
-        gaps = self._gaps(times)
+        gaps = self._gaps([self.DAY0, self.DAY0 + 8 * self.H, self.DAY0 + 11 * self.H])
         self.assertEqual(gaps, [8 * self.H, 3 * self.H])
         self.assertFalse(all(g in self.ALLOWED_GAPS_MS for g in gaps))
 
     def test_duplicate_settlement_is_rejected(self):
-        times = [self.DAY0, self.DAY0 + 8 * self.H, self.DAY0 + 8 * self.H]
-        self.assertIn(0, self._gaps(times))
+        self.assertIn(0, self._gaps([self.DAY0, self.DAY0 + 8 * self.H, self.DAY0 + 8 * self.H]))
 
 
 class TestMidnightBoundary(unittest.TestCase):
@@ -304,10 +302,7 @@ class TestMidnightBoundary(unittest.TestCase):
 
     def test_8h_crossing_midnight_pays_once(self):
         settlements = [(t, 0.0001) for t in generate_settlement_times(self.DAY0, self.DAY0 + 48 * self.H, 8)]
-        self.assertAlmostEqual(
-            funding_cost("long", self.DAY0 + 23 * self.H, self.DAY0 + 25 * self.H, settlements),
-            0.0001,
-        )
+        self.assertAlmostEqual(funding_cost("long", self.DAY0 + 23 * self.H, self.DAY0 + 25 * self.H, settlements), 0.0001)
 
 
 if __name__ == "__main__":

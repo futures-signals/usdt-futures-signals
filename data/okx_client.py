@@ -152,6 +152,8 @@ def candles_history(
             "/api/v5/market/history-candles",
             {"instId": inst_id, "bar": bar, "after": str(after), "limit": "100"},
         )
+        if isinstance(resp, dict) and str(resp.get("code", "0")) != "0":
+            raise RuntimeError("OKX error code=%s msg=%s" % (resp.get("code"), resp.get("msg")))
         page = resp.get("data", []) if isinstance(resp, dict) else resp
         if not page:
             break

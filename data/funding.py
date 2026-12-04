@@ -109,6 +109,10 @@ def funding_cost_auto(
     else:
         covered = False
     if covered:
+        pts = [entry_ts] + sorted(ts for ts, _ in (_parse_settlement(x) for x in (settlements or [])) if entry_ts < ts <= exit_ts) + [exit_ts]
+        if any(b - a > 8 * HOUR_MS for a, b in zip(pts, pts[1:])):
+            covered = False   # gap in the settlement list: do not silently count it as zero funding
+    if covered:
         detail = funding_cost_detailed(side, entry_ts, exit_ts, settlements)
         detail["funding_source"] = "real"
         return detail

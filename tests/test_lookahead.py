@@ -87,4 +87,61 @@ class TestSharpe(unittest.TestCase):
         import statistics
         self.assertAlmostEqual(_sharpe_per_trade(r), statistics.mean(r) / statistics.stdev(r))
         self.assertLess(_sharpe_per_trade(r), statistics.mean(r) / statistics.pstdev(r))
+
+class TestUniverseGate(unittest.TestCase):
+    def _two(self):
+        a = mk(300, 1); b = mk(300, 2)
+        for c in a: c[7] = str(5e6)            # ~120M/day
+        for c in b: c[7] = str(5e6)
+        for c in b[:150]: c[7] = "1000"          # B illiquid first half, liquid later
+        return {"A": a, "B": b}
+
+    def test_gate_blocks_illiquid_then_allows_without_future_peek(self):
+        from backtest.runner import make_universe_gate
+        d = self._two()
+        gb = make_universe_gate(d, "B")
+        self.assertFalse(gb(100 * HOUR_MS))      # illiquid in the past, liquid only in the future
+        self.assertTrue(gb(200 * HOUR_MS))
+        self.assertTrue(make_universe_gate(d, "A")(100 * HOUR_MS))
+
+    def test_trades_only_when_in_universe_and_counted(self):
+        from backtest.runner import make_universe_gate
+        d = self._two(); st = {}
+        tr = run_backtest(d["B"], S(), regime="X", max_holding_hours=2, stats=st,
+                          universe_gate=make_universe_gate(d, "B"))
+        self.assertTrue(tr)
+        self.assertGreater(st["rejected_not_in_universe"], 0)
+        self.assertTrue(all(t["entry_ts"] >= 150 * HOUR_MS for t in tr))
+
+class TestTickFloor(unittest.TestCase):
+    def test_floor_matches_measured_ada_and_btc(self):
+        from backtest.runner import tick_floor_rate
+        self.assertAlmostEqual(tick_floor_rate(0.0001, 0.13755) * 1e4, 3.635, places=2)   # measured ADA 3.635 bp
+        self.assertAlmostEqual(tick_floor_rate(0.1, 51006.4) * 1e4, 0.0098, places=3)       # measured BTC 0.010 bp
+    def test_floor_never_lowers_and_raises_when_larger(self):
+        from backtest.runner import _slippage_rate
+        c = ["0", "1", "1", "1", "1", "1", "1", "62000000", "1"]
+        base = _slippage_rate(c, 0.0)
+        self.assertEqual(_slippage_rate(c, 0.0, tick_floor=0.00001), base)
+        self.assertAlmostEqual(_slippage_rate(c, 0.0, tick_floor=0.00036), 0.00036)
+    def test_floor_applied_in_backtest(self):
+        a = run_backtest(mk(60), S(), regime="X", max_holding_hours=2)
+        b = run_backtest(mk(60), S(), regime="X", max_holding_hours=2, tick_size=0.05)  # 5bp half-spread at price 100
+        self.assertTrue(a and b)
+        self.assertGreater(b[0]["entry_price"], a[0]["entry_price"])
+
+
+class TestWarmup(unittest.TestCase):
+    def test_warmup_gives_history_but_no_early_trades(self):
+        c = mk(120); seen = []
+        class W:
+            def signal(self, v, regime):
+                seen.append(len(v)); return None
+        run_backtest(c, W(), regime="X", start_ts=60 * HOUR_MS, warmup_hours=48)
+        self.assertEqual(seen[0], 49)   # candles 12..60 inclusive: 48h warm-up + decision candle
+        class S2(S): pass
+        tr = run_backtest(c, S2(), regime="X", start_ts=60 * HOUR_MS, warmup_hours=48, max_holding_hours=2)
+        self.assertTrue(tr)
+        self.assertTrue(all(t["entry_ts"] > 60 * HOUR_MS for t in tr))
+
 if __name__ == "__main__": unittest.main()

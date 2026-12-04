@@ -112,5 +112,14 @@ class TestCandlesHistoryNoNetwork(unittest.TestCase):
             self.assertEqual(len(calls), calls_before)
             self.assertEqual(len(second["candles"]), 5)
 
+class TestApiErrorNotTruncation(unittest.TestCase):
+    def test_error_code_raises_instead_of_marking_complete(self):
+        def fake(path, params):
+            return {"code": "50011", "msg": "Too many requests", "data": []}
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(RuntimeError):
+                candles_history("BTC-USDT-SWAP", "1H", 0, 10 * 3600 * 1000, data_dir=d, get_fn=fake)
+            self.assertFalse(os.path.exists(os.path.join(d, "manifest.json")))
+
 if __name__ == "__main__":
     unittest.main()

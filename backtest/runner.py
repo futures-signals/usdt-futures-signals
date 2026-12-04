@@ -121,12 +121,17 @@ def _half_spread_for_turnover(turnover_usd, bound="base"):
     idx = {"base": 1, "low": 2, "high": 3}[bound]
     for threshold, base, low, high in HALF_SPREAD_TIERS:
         if turnover_usd >= threshold:
-            values = (base, low, high)
-            return values[idx - 1] if False else [base, low, high][idx - 1]
+            return [base, low, high][idx - 1]
     return HALF_SPREAD_TIERS[-1][idx]
 
 LIQ_WINDOW = 24
 MIN_LIQ_HISTORY = 6
+
+def tick_floor_rate(tick_size, price):
+    """Minimum possible half-spread: the book spread is at least one tick, so half a tick / price."""
+    if tick_size is None or price is None or float(price) <= 0 or float(tick_size) <= 0:
+        return 0.0
+    return 0.5 * float(tick_size) / float(price)
 
 def _prior_median_turnover(prior):
     q = [_candle_quote(c) for c in prior[-LIQ_WINDOW:] if _candle_quote(c) > 0]
@@ -134,7 +139,7 @@ def _prior_median_turnover(prior):
         return None
     return float(statistics.median(q))
 
-def _slippage_rate(candle, trade_size_usd, slippage_multiplier=1.0, lam=BASE_SLIPPAGE_LAMBDA, spread_bound="base", liq_turnover=None, reject_over_cap=False):
+def _slippage_rate(candle, trade_size_usd, slippage_multiplier=1.0, lam=BASE_SLIPPAGE_LAMBDA, spread_bound="base", liq_turnover=None, reject_over_cap=False, tick_floor=0.0):
     if candle is None:
         raise ValueError("candle is required")
     if float(trade_size_usd) < 0:
@@ -148,6 +153,7 @@ def _slippage_rate(candle, trade_size_usd, slippage_multiplier=1.0, lam=BASE_SLI
     else:
         half_spread = _half_spread_for_turnover(turnover, bound=spread_bound)
         impact = float(lam) * (float(trade_size_usd) / turnover)
+    half_spread = max(half_spread, float(tick_floor))
     total = (half_spread + impact) * float(slippage_multiplier)
     if total > MAX_SLIPPAGE_RATE_PER_SIDE:
         if reject_over_cap:
@@ -172,10 +178,13 @@ def run_backtest(
     coverage_start_ts=None,
     coverage_end_ts=None,
     stats=None,
+    universe_gate=None,
+    tick_size=None,
+    warmup_hours=0,
 ):
     if stats is None:
         stats = {}
-    for k in ('rejected_slippage_cap', 'rejected_no_liquidity_history', 'skipped_busy'):
+    for k in ('rejected_slippage_cap', 'rejected_no_liquidity_history', 'skipped_busy', 'rejected_not_in_universe'):
         stats.setdefault(k, 0)
     busy_until_idx = -1
     if start_ts is None:
@@ -185,15 +194,20 @@ def run_backtest(
     funding_auto = _load_funding_auto()
     trades = []
     sorted_candles = sorted([c for c in candles if _is_confirmed(c)], key=_candle_ts)
-    sorted_candles = [c for c in sorted_candles if start_ts <= _candle_ts(c) < end_ts]
+    sorted_candles = [c for c in sorted_candles if start_ts - int(warmup_hours) * HOUR_MS <= _candle_ts(c) < end_ts]
     for idx, candle in enumerate(sorted_candles):
         t = _candle_ts(candle)
+        if t < start_ts:
+            continue
         if t + HOUR_MS > end_ts:
             continue
         visible = _closed_candles_up_to(sorted_candles, t + HOUR_MS)
         visible = [c for c in visible if _candle_ts(c) <= t]
         if idx <= busy_until_idx - 1:
             stats['skipped_busy'] += 1
+            continue
+        if universe_gate is not None and not universe_gate(t + HOUR_MS):
+            stats['rejected_not_in_universe'] += 1
             continue
         reg_t = regime(visible) if callable(regime) else regime
         sig = strategy.signal(visible, reg_t)
@@ -219,7 +233,8 @@ def run_backtest(
         if liq is None:
             stats['rejected_no_liquidity_history'] += 1
             continue
-        entry_slip = _slippage_rate(entry_candle, trade_size_usd, slippage_multiplier, liq_turnover=liq, reject_over_cap=True)
+        floor = tick_floor_rate(tick_size, _candle_close(sorted_candles[idx]))
+        entry_slip = _slippage_rate(entry_candle, trade_size_usd, slippage_multiplier, liq_turnover=liq, reject_over_cap=True, tick_floor=floor)
         if entry_slip is None:
             stats['rejected_slippage_cap'] += 1
             continue
@@ -284,7 +299,7 @@ def run_backtest(
         liq_x = _prior_median_turnover(sorted_candles[:exit_k])
         if liq_x is None:
             liq_x = liq
-        exit_slip = _slippage_rate(sorted_candles[exit_k], trade_size_usd, slippage_multiplier, liq_turnover=liq_x)
+        exit_slip = _slippage_rate(sorted_candles[exit_k], trade_size_usd, slippage_multiplier, liq_turnover=liq_x, tick_floor=tick_floor_rate(tick_size, _candle_close(sorted_candles[exit_k - 1]) if exit_k > 0 else None))
         if exit_reason == "target":
             exec_exit = float(exit_price)
         else:
@@ -333,6 +348,28 @@ def run_backtest(
         )
     return trades
 
+def make_universe_gate(candles_by_symbol, symbol, min_turnover_usd=60_000_000, lookback_hours=24):
+    """Returns gate(decision_ts) -> True if symbol is in the point-in-time universe."""
+    import bisect
+    build_universe = _load_universe_builder()
+    ordered = {}
+    for sym, cs in candles_by_symbol.items():
+        ordered[sym] = sorted((c for c in (cs or []) if _is_confirmed(c)), key=_candle_ts)
+    keys = {sym: [_candle_ts(c) for c in cs] for sym, cs in ordered.items()}
+    cache = {}
+    def gate(decision_ts):
+        if decision_ts not in cache:
+            lo_ts = decision_ts - (lookback_hours + 1) * HOUR_MS
+            window = {}
+            for sym, cs in ordered.items():
+                a = bisect.bisect_left(keys[sym], lo_ts)
+                b = bisect.bisect_left(keys[sym], decision_ts)
+                window[sym] = cs[a:b]
+            res = build_universe(window, decision_ts, min_turnover_usd=min_turnover_usd, lookback_hours=lookback_hours)
+            cache[decision_ts] = {x["symbol"] for x in res["included"]}
+        return symbol in cache[decision_ts]
+    return gate
+
 def run_walk_forward(
     candles_by_symbol,
     strategy_factory,
@@ -344,17 +381,22 @@ def run_walk_forward(
     settlements_by_symbol=None,
     coverage_start_ts=None,
     coverage_end_ts=None,
+    tick_size_by_symbol=None,
+    warmup_hours=240,
 ):
-    build_universe = _load_universe_builder()
     results = {}
+    stats_by_period = {}
+    run_walk_forward.last_stats = stats_by_period
     for period_name, (p_start, p_end) in PERIODS.items():
         period_trades = []
         for symbol in sorted(candles_by_symbol.keys()):
             candles = candles_by_symbol.get(symbol) or []
-            in_period = [c for c in candles if _is_confirmed(c) and p_start <= _candle_ts(c) < p_end]
+            in_period = [c for c in candles if _is_confirmed(c) and p_start - int(warmup_hours) * HOUR_MS <= _candle_ts(c) < p_end]
+            if not any(_candle_ts(c) >= p_start for c in in_period):
+                continue
             if not in_period:
                 continue
-            universe = build_universe({symbol: candles}, in_period[0][0] + HOUR_MS) if False else None
+            gate = make_universe_gate(candles_by_symbol, symbol)
             strategy = strategy_factory(symbol)
             trades = run_backtest(
                 in_period,
@@ -369,6 +411,10 @@ def run_walk_forward(
                 settlements=(settlements_by_symbol or {}).get(symbol),
                 coverage_start_ts=coverage_start_ts,
                 coverage_end_ts=coverage_end_ts,
+                stats=stats_by_period.setdefault(period_name, {}),
+                universe_gate=gate,
+                tick_size=(tick_size_by_symbol or {}).get(symbol),
+                warmup_hours=warmup_hours,
             )
             for tr in trades:
                 tr["symbol"] = symbol
