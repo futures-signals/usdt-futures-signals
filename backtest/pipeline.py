@@ -11,6 +11,7 @@ from backtest.regime_fast import compute_regime_table_fast
 from backtest.risk import (purge_embargo, apply_sizing, sized_max_drawdown, report_by_regime, subperiod_blocks,
                            block_rule, daily_pnl_series, correlation_matrix)
 from data.integrity import check_candles
+from data.universe_pit import survivorship_log as universe_survivorship
 from strategies.breakout_retest import BreakoutRetestLong
 
 HOUR_MS = 3600 * 1000
@@ -58,6 +59,26 @@ def run_pipeline(candles_by_symbol, tick_size_by_symbol, trial_log_path, periods
     if var_sr is not None and var_sr <= 0:
         var_sr = None
     out = {"n_trials": n_total, "var_sr": var_sr, "targets": {}, "regime_stats": {k: dict(v) for k, v in getattr(R.run_walk_forward, "last_stats", {}).items()}}
+    # PREREG section 6: survivorship log and per-symbol coverage for every coin in the available data
+    out["survivorship"] = universe_survivorship(candles_by_symbol, lo, hi)
+    out["coverage"] = {}
+    for _sym, _cs in candles_by_symbol.items():
+        _ts = []
+        for _c in _cs or []:
+            if len(_c) != 9:
+                continue
+            if _c[8] != 1 and _c[8] != "1":
+                continue
+            try:
+                _ts.append(int(_c[0]))
+            except (ValueError, TypeError):
+                continue
+        out["coverage"][_sym] = {
+            "first_candle_ts": min(_ts) if _ts else None,
+            "last_candle_ts": max(_ts) if _ts else None,
+            "candles": len(_ts),
+            "per_period": {name: sum(1 for t in _ts if a <= t <= b) for name, (a, b) in periods.items()},
+        }
     draws = random_gate.DEFAULT_DRAWS if random_draws is None else random_draws
     seed = random_gate.DEFAULT_SEED if random_seed is None else random_seed
 

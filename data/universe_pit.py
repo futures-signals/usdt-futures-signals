@@ -160,6 +160,20 @@ def build_universe_history(
             lookback_hours=lookback_hours,
         )
         decision_ts += CANDLE_INTERVAL_MS
+
+    return {
+        "history": history,
+        "survivorship_log": survivorship_log(candles_by_symbol, start_ts, end_ts),
+    }
+
+def survivorship_log(candles_by_symbol, start_ts, end_ts):
+    """PREREG section 6: for every coin in the available data, say whether it listed after
+    history start and whether its data ended before history end. Pure scan of confirmed
+    candles, so it is cheap enough to call on a real run (build_universe_history calls it too)."""
+    start_ts = _require_hour_aligned(start_ts, "start_ts")
+    end_ts = _require_hour_aligned(end_ts, "end_ts")
+    if end_ts < start_ts:
+        raise ValueError("end_ts must be >= start_ts")
     listing = []
     ended = []
     for symbol in sorted(candles_by_symbol.keys()):
@@ -175,63 +189,23 @@ def build_universe_history(
             except (ValueError, TypeError):
                 continue
         if not confirmed_ts_list:
-            listing.append(
-                {
-                    "symbol": symbol,
-                    "first_candle_ts": None,
-                    "note": "no_confirmed_candles",
-                }
-            )
-            ended.append(
-                {
-                    "symbol": symbol,
-                    "last_candle_ts": None,
-                    "note": "no_confirmed_candles",
-                }
-            )
+            listing.append({"symbol": symbol, "first_candle_ts": None, "note": "no_confirmed_candles"})
+            ended.append({"symbol": symbol, "last_candle_ts": None, "note": "no_confirmed_candles"})
             continue
         first_ts = min(confirmed_ts_list)
         last_ts = max(confirmed_ts_list)
         if first_ts > start_ts:
-            listing.append(
-                {
-                    "symbol": symbol,
-                    "first_candle_ts": first_ts,
-                    "note": "listed_after_history_start",
-                }
-            )
+            listing.append({"symbol": symbol, "first_candle_ts": first_ts, "note": "listed_after_history_start"})
         else:
-            listing.append(
-                {
-                    "symbol": symbol,
-                    "first_candle_ts": first_ts,
-                    "note": "present_at_history_start",
-                }
-            )
+            listing.append({"symbol": symbol, "first_candle_ts": first_ts, "note": "present_at_history_start"})
         if last_ts + CANDLE_INTERVAL_MS < end_ts:
-            ended.append(
-                {
-                    "symbol": symbol,
-                    "last_candle_ts": last_ts,
-                    "note": "data_ended_before_history_end",
-                }
-            )
+            ended.append({"symbol": symbol, "last_candle_ts": last_ts, "note": "data_ended_before_history_end"})
         else:
-            ended.append(
-                {
-                    "symbol": symbol,
-                    "last_candle_ts": last_ts,
-                    "note": "present_at_history_end",
-                }
-            )
-    survivorship_log = {
+            ended.append({"symbol": symbol, "last_candle_ts": last_ts, "note": "present_at_history_end"})
+    return {
         "history_start_ts": start_ts,
         "history_end_ts": end_ts,
         "listing": listing,
         "ended": ended,
         "warning": "Coins with no candles in current OKX instruments (for example delisted FTT, SRM returning 51001) are absent from candles_by_symbol and cannot be recovered. Survivorship bias remains.",
-    }
-    return {
-        "history": history,
-        "survivorship_log": survivorship_log,
     }

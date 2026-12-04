@@ -60,3 +60,13 @@ recorded in Appendix A addendum 1 before any run.
 
 **Not done.** No real-data run. No APK. Arm B (15m) not implemented. Assumed-funding 1x/3x stress
 runs are not wired yet.
+
+## 2026-12-04 22:51 - survivorship log and coverage on the run path
+
+PREREG 6 requires a survivorship log for every coin in the available data. The scan existed inside
+`build_universe_history` and was tested, but no run called it, so a real run would have produced no log.
+`data/universe_pit.survivorship_log` is now the single implementation (called by `build_universe_history` and
+by `run_pipeline`); `results.json` carries `survivorship` and `coverage`; `tools/run_okx_run.py` writes
+`survivorship.json` and a coverage table in `summary.md` with first/last candle per symbol, candles inside the
+judgment year, late listings, early endings, and the count of universe skips. New end-to-end test with a symbol
+that lists inside the judgment year. 193 python tests, 8 node tests.

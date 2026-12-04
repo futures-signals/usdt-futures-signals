@@ -150,6 +150,29 @@ def summary_markdown(out, meta):
             _pct(v["sized_max_drawdown"]), _pct(g["judgment_profitable"]["value"]), _pct(ev["assumed_share"]),
             ev["verdict"], s3.get("verdict", "n/a")))
     lines.append("")
+    surv = out.get("survivorship") or {}
+    cov = out.get("coverage") or {}
+    rs = out.get("regime_stats") or {}
+    listed_late = [x["symbol"] for x in surv.get("listing", []) if x.get("note") == "listed_after_history_start"]
+    ended_early = [x["symbol"] for x in surv.get("ended", []) if x.get("note") == "data_ended_before_history_end"]
+    skipped_universe = sum(int(v.get("rejected_not_in_universe", 0)) for v in rs.values() if isinstance(v, dict))
+    lines.append("## Universe coverage (PREREG 4, 6, 17.2)")
+    lines.append("")
+    lines.append("- Symbols that listed after history start: %s" % (", ".join(listed_late) or "none"))
+    lines.append("- Symbols whose data ended before history end: %s" % (", ".join(ended_early) or "none"))
+    lines.append("- Signals skipped because the symbol was outside the point-in-time universe: %s" % skipped_universe)
+    lines.append("- Coins absent from OKX entirely (delisted, no candles) cannot be recovered and are not in this table.")
+    lines.append("")
+    lines.append("| symbol | first candle | last candle | candles in judgment year |")
+    lines.append("|---|---|---|---|")
+    for _s in sorted(cov):
+        _c = cov[_s]
+        _first = time.strftime("%Y-%m-%d", time.gmtime(_c["first_candle_ts"] / 1000)) if _c.get("first_candle_ts") else "n/a"
+        _last = time.strftime("%Y-%m-%d", time.gmtime(_c["last_candle_ts"] / 1000)) if _c.get("last_candle_ts") else "n/a"
+        lines.append("| %s | %s | %s | %s |" % (_s, _first, _last, _c.get("per_period", {}).get("judgment", "n/a")))
+    lines.append("")
+    lines.append("A symbol with no candles before its listing cannot be traded before it lists: the point-in-time universe gate excludes it, and those skips are counted above.")
+    lines.append("")
     lines.append("## What this is not")
     lines.append("")
     lines.append("- Not proof of edge. The only allowed wording is \"passed pre-registered gates, not yet proven\" (PREREG 18.11).")
@@ -188,6 +211,8 @@ def run_real(candles_by_symbol, tick_size_by_symbol, out_dir, commit, judgment_y
     payload = {"meta": meta, "result": out}
     with open(os.path.join(out_dir, "results.json"), "w", encoding="utf-8") as f:
         json.dump(_stringify_keys(payload), f, indent=2, ensure_ascii=False)
+    with open(os.path.join(out_dir, "survivorship.json"), "w", encoding="utf-8") as f:
+        json.dump({"survivorship": out.get("survivorship"), "coverage": out.get("coverage")}, f, indent=2, ensure_ascii=False)
     with open(os.path.join(out_dir, "summary.md"), "w", encoding="utf-8") as f:
         f.write(summary_markdown(out, meta))
     append_ledger(ledger_path, {

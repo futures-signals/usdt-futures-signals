@@ -69,10 +69,45 @@ report items of PREREG 13), `trial_log.json` (trials and stress runs, separated)
 
 ## A.14 Still open
 
-**A.14.1 [OPEN]** The **30-symbol pool**. The run needs the same pool that the regime report used
-(PREREG 7.1: 30 swaps, 2020 to Dec 2026). The list has to come from the repository as it stands, not be
-re-chosen now: choosing coins today by 2026 turnover would be look-ahead and would also change the breadth
-series the regime table was frozen with.
+**A.14.1 [CLOSED 2026-12-04 22:48, list supplied by the GitHub agent]** The **30-symbol pool**. The list
+matches the file the regime report was built from (SHA-256 `a5030ae1...6dc6942`, reproducing the report's
+60,459 hours), and it is recorded here so the run is reproducible:
+BTC ETH ZEC SOL HYPE XRP STRK DOGE NEAR PEPE TRUMP RIVER UNI BNB SUI WLD BTW PUMP ENA ALGO FIL LINK LTC ADA
+BCH LIT PIEVERSE ARB WLFI AAVE, all `-USDT-SWAP`.
+
+**A.14.1a [RULE]** The list is a **candidate set, not the universe**. The universe at each decision time is
+rebuilt from the last 24 closed candles by PREREG 4 (turnover at or above $60M, at most 2 missing candles),
+so a coin that lists in 2024 cannot be traded before it lists and has a turnover history: it is excluded with
+reason `missing_candles` and those skips are counted as `rejected_not_in_universe`. There is therefore no
+look-ahead from the newer listings in the list.
+
+**A.14.1b [DISCLOSED LIMIT]** The bias that remains runs the other way: coins that were liquid in 2020-2025 and
+are delisted now (FTT, SRM, LUNA and others) return no candles from OKX and are absent from the candidate set
+entirely. This is PREREG 6, it is optimistic and unbounded, and it cannot be fixed by adding symbols. It is
+disclosed in the run report and is the reason a PASS here reads as "passed pre-registered gates, not yet
+proven" (18.11) rather than as evidence for live deployment. The Binance archive cross-check (20.2, 20.3) is
+the only route to measuring it, and it runs after the OKX result exists.
+
+**A.14.1c [CHOICE, mine, open to the owner]** The list is not changed before the run. Re-picking it now would
+move the breadth series the 7.1 thresholds were calibrated on, so the frozen thresholds would no longer apply,
+and any re-pick today would itself be a second selection made with knowledge of 2025. Keeping the list and
+disclosing the bias is the cleaner option.
 
 **A.14.2 [OPEN]** The paper-trading phase (18.4) and the app's APK build (A.8.9). Neither is started.
 No number from the run may appear in the app before the paper phase (A.5).
+
+## A.15 Survivorship log and coverage wired into the run (2026-12-04 22:51)
+
+**A.15.1 [VERIFIED, gap found and closed]** PREREG 6 requires a survivorship log for every coin in the available
+data. `data/universe_pit.build_universe_history` produced one and was tested, but nothing called it on the run
+path, so a real run would not have written the log. Now: the scan is its own function
+(`survivorship_log`), `build_universe_history` calls it (one implementation), and `run_pipeline` puts
+`survivorship` and `coverage` into `results.json`. `tools/run_okx_run.py` writes `survivorship.json` and adds a
+coverage table to `summary.md`: first and last candle per symbol, candles inside the judgment year, symbols that
+listed after history start, symbols whose data ended before history end, and the count of signals skipped
+because the symbol was outside the point-in-time universe. 193 python tests and 8 node tests pass, including a
+new end-to-end test where a symbol lists inside the judgment year.
+
+**A.15.2 [RULE]** The run commit must contain A.15.1. Commit `271f595bdc47af1fcfb64d64376fe4cefc5788b5`
+(run 47422044020) carries the funding stress wiring but not this, so the run uses the next commit and records
+its hash.

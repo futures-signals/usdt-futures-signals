@@ -148,5 +148,33 @@ class TestEndToEnd(unittest.TestCase):
         finally:
             E.PERIODS = old
 
+class TestSurvivorshipLog(unittest.TestCase):
+    def test_run_writes_survivorship_and_coverage_for_a_late_listing(self):
+        data = book()
+        data["NEWUSDT"] = series(400, 99, start=P0 + 600 * H)   # first candle inside the judgment year
+        tick = {s: 1e-6 for s in data}
+        old = E.PERIODS
+        E.PERIODS = PERIODS
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                out_dir = os.path.join(d, "run")
+                E.run_real(data, tick, out_dir, "abc123", trial_log_path=os.path.join(d, "trials.json"),
+                           ledger_path=os.path.join(d, "ledger.json"), repo_dir=os.path.join(d, "not-a-repo"),
+                           bootstrap_iter=50, random_draws=5, confirm=True)
+                with open(os.path.join(out_dir, "survivorship.json"), encoding="utf-8") as f:
+                    surv = json.load(f)
+                notes = {x["symbol"]: x["note"] for x in surv["survivorship"]["listing"]}
+                self.assertEqual(notes["NEWUSDT"], "listed_after_history_start")
+                self.assertEqual(notes["BTCUSDT"], "present_at_history_start")
+                cov = surv["coverage"]["NEWUSDT"]
+                self.assertEqual(cov["per_period"]["judgment"], 201)   # judgment window is 200 hours, both ends inclusive
+                self.assertEqual(cov["per_period"]["tune"], 0)
+                with open(os.path.join(out_dir, "summary.md"), encoding="utf-8") as f:
+                    summary = f.read()
+                self.assertIn("NEWUSDT", summary)
+                self.assertIn("Universe coverage", summary)
+        finally:
+            E.PERIODS = old
+
 if __name__ == "__main__":
     unittest.main()
