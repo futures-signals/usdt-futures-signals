@@ -116,3 +116,13 @@ jobs:
         run: python3 -m unittest tests.test_no_trade_reasons -v
         env:
           PYTHONPATH: .
+
+      - name: Binance loader tests
+        run: python3 -m unittest tests.test_binance_loader -v
+        env:
+          PYTHONPATH: .
+
+      - name: Wash volume check tests
+        run: python3 -m unittest tests.test_wash_volume_check -v
+        env:
+          PYTHONPATH: .
