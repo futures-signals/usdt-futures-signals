@@ -259,6 +259,7 @@ def run_backtest(
             continue
         exit_price = None
         exit_ts = None
+        gap_fill = False
         exit_reason = "max_holding"
         max_idx = min(len(sorted_candles) - 1, idx + 1 + int(max_holding_hours))
         for j in range(idx + 1, max_idx + 1):
@@ -277,15 +278,17 @@ def run_backtest(
                     hit_stop = True
                 if low <= target:
                     hit_target = True
-            if hit_stop and hit_target:
-                exit_price = stop
-                exit_ts = _candle_ts(c)
-                exit_reason = "stop_first"
-                break
             if hit_stop:
-                exit_price = stop
+                # A stop is a market order once triggered. If the bar OPENS beyond the stop (gap), the fill is at the open, not at the stop price.
+                o_j = _candle_open(c)
+                fill = stop
+                if side == "long" and o_j < stop:
+                    fill = o_j; gap_fill = True
+                if side == "short" and o_j > stop:
+                    fill = o_j; gap_fill = True
+                exit_price = fill
                 exit_ts = _candle_ts(c)
-                exit_reason = "stop"
+                exit_reason = "stop_first" if hit_target else "stop"
                 break
             if hit_target:
                 exit_price = target
@@ -350,6 +353,7 @@ def run_backtest(
                 "stop": stop,
                 "target": target,
                 "exit_reason": exit_reason,
+                "gap_fill": gap_fill,
                 "regime": reg_t,
                 "gross_return": gross,
                 "fees": fees,

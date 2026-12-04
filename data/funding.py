@@ -89,6 +89,32 @@ def fallback_funding_cost(side, entry_ts, exit_ts, assumed_rate_per_8h, interval
         total = -total
     return total
 
+def settlement_list_complete(entry_ts, exit_ts, settlements, tolerance=1.5, window_hours=48):
+    """True only if the settlement list shows no hole around the trade. Method (a design choice, tested on synthetic cases only):
+    take the last settlement at or before entry and the first at or after exit (both must exist), then every gap between consecutive settlements
+    in between must be at most 1.5 x the smallest gap seen within 48 h around the trade, and that smallest gap must be at most 8 h.
+    The interval is read from the data (1h, 2h, 4h or 8h, it differs per coin and over time), not hardcoded. Also catches a missing settlement
+    inside a hold shorter than 8 h. Conservative: at a schedule change (for example 8h to 4h) or a short hold between two settlements of a coin
+    with a hole elsewhere nearby, it may say 'not complete' and the trade is then labelled assumed."""
+    ts = sorted({t for t, _ in (_parse_settlement(x) for x in (settlements or []))})
+    if not ts:
+        return False
+    before = [t for t in ts if t <= entry_ts]; after = [t for t in ts if t >= exit_ts]
+    if not before or not after:
+        return False
+    lo, hi = before[-1], after[0]
+    w = window_hours * HOUR_MS
+    near = [t for t in ts if lo - w <= t <= hi + w]
+    local = [b - a for a, b in zip(near, near[1:])]
+    seg = [t for t in ts if lo <= t <= hi]
+    seg_gaps = [b - a for a, b in zip(seg, seg[1:])]
+    if not local:
+        return lo == hi   # one settlement exactly on both entry and exit
+    m = min(local)
+    if m > 8 * HOUR_MS:
+        return False
+    return all(g <= tolerance * m for g in seg_gaps)
+
 def funding_cost_auto(
     side,
     entry_ts,
@@ -109,9 +135,7 @@ def funding_cost_auto(
     else:
         covered = False
     if covered:
-        pts = [entry_ts] + sorted(ts for ts, _ in (_parse_settlement(x) for x in (settlements or [])) if entry_ts < ts <= exit_ts) + [exit_ts]
-        if any(b - a > 8 * HOUR_MS for a, b in zip(pts, pts[1:])):
-            covered = False   # gap in the settlement list: do not silently count it as zero funding
+        covered = settlement_list_complete(entry_ts, exit_ts, settlements)   # a hole in the list is never counted as zero funding
     if covered:
         detail = funding_cost_detailed(side, entry_ts, exit_ts, settlements)
         detail["funding_source"] = "real"

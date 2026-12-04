@@ -8,22 +8,46 @@ import urllib.request
 BASE_URL = "https://www.okx.com"
 BAR_INTERVAL_MS = {"1H": 3600 * 1000, "15m": 15 * 60 * 1000}
 
-def _get(path, params=None):
+class OKXError(RuntimeError):
+    def __init__(self, code, msg):
+        super().__init__("OKX error code=%s msg=%s" % (code, msg)); self.code = str(code); self.msg = msg
+
+# OKX business codes treated as temporary (retry). [GUESS: taken from memory of OKX docs, not verified live; any other nonzero code raises at once.]
+RETRY_CODES = {"50001", "50004", "50011", "50013"}
+
+def _get(path, params=None, opener=None, sleep=None, max_tries=5, base_delay=1.0):
+    """GET with retry and exponential backoff on HTTP 429, HTTP 5xx, timeouts and connection errors (not on other 4xx).
+    A nonzero OKX `code` in the JSON raises OKXError (retried only for RETRY_CODES). opener and sleep are injectable for tests."""
     query = ""
     if params:
         clean = {k: v for k, v in params.items() if v is not None}
         query = "?" + urllib.parse.urlencode(clean)
     url = BASE_URL + path + query
     req = urllib.request.Request(url, headers={"User-Agent": "okx-client/1.0"})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        if e.code == 429:
-            time.sleep(5)
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        raise
+    opener = opener or (lambda r: urllib.request.urlopen(r, timeout=30))
+    sleep = sleep or time.sleep
+    last = None
+    for attempt in range(max_tries):
+        delay = min(30.0, base_delay * (2 ** attempt))
+        try:
+            with opener(req) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code == 429 or e.code >= 500:
+                ra = None
+                try: ra = float(e.headers.get("Retry-After")) if e.headers and e.headers.get("Retry-After") else None
+                except (ValueError, TypeError): ra = None
+                last = e; sleep(min(60.0, ra) if ra is not None else delay); continue
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+            last = e; sleep(delay); continue
+        if isinstance(data, dict) and str(data.get("code", "0")) != "0":
+            err = OKXError(data.get("code"), data.get("msg"))
+            if err.code in RETRY_CODES:
+                last = err; sleep(delay); continue
+            raise err
+        return data
+    raise last
 
 def to_okx_symbol(symbol):
     s = symbol.strip().upper()
@@ -50,10 +74,12 @@ def get_tickers(inst_type="SWAP"):
 
 def normalize_candles(raw, interval_ms):
     seen = {}
+    def _conf(r):
+        return len(r) < 9 or str(r[8]) == "1"
     for row in raw:
         ts = int(row[0])
-        if ts not in seen:
-            seen[ts] = row
+        if ts not in seen or (_conf(row) and not _conf(seen[ts])):
+            seen[ts] = row   # first row wins, unless a later duplicate is confirmed and the kept one is not
     candles = [seen[ts] for ts in sorted(seen)]
     gaps = []
     for i in range(1, len(candles)):
@@ -118,6 +144,8 @@ def candles_history(
     data_dir="data/okx",
     deadline_seconds=13 * 60,
     get_fn=None,
+    sleep_fn=None,
+    pacing_seconds=0.15,
 ):
     if bar not in BAR_INTERVAL_MS:
         raise ValueError("Unsupported bar: " + str(bar))
@@ -140,11 +168,25 @@ def candles_history(
             "complete": True,
         }
     fetcher = get_fn or _get
+    sleep_fn = sleep_fn or time.sleep
     started = time.monotonic()
     raw = []
     after = end_ts
     complete = True
-    while True:
+    resumed_done = False
+    # Resume an unfinished fetch with the same key: keep what was saved and continue from its oldest candle.
+    if entry and not entry.get("complete") and os.path.exists(entry.get("file", "")):
+        with open(entry["file"], "r", encoding="utf-8") as f:
+            part = json.load(f)
+        if part.get("candles"):
+            raw = list(part["candles"])
+            after = min(int(r[0]) for r in raw)
+            resumed_done = after <= start_ts
+    first_page = True
+    while not resumed_done:
+        if not first_page and pacing_seconds:
+            sleep_fn(pacing_seconds)   # OKX history-candles: about 20 requests per 2 s per IP; 0.15 s keeps under it [GUESS on the exact limit, taken from the audit]
+        first_page = False
         if time.monotonic() - started > deadline_seconds:
             complete = False
             break

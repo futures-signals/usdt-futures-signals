@@ -4,17 +4,19 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from data.funding import *  # noqa
 from data.funding import (
     DAY_MS,
     HOUR_MS,
     SUPPORTED_INTERVAL_HOURS,
+    _parse_settlement,
     fallback_funding_cost,
     funding_cost,
     funding_cost_auto,
     funding_cost_detailed,
-    generate_settlement_times
+    generate_settlement_times,
+    settlement_list_complete,
 )
-
 
 class TestFundingCost(unittest.TestCase):
     DAY0 = 1704067200000
@@ -249,6 +251,39 @@ class TestFundingGapDetection(unittest.TestCase):
     def test_empty_list_with_declared_coverage_is_not_real(self):
         r = funding_cost_auto("long", self.D + 1, self.D + 30 * HOUR_MS, [], 0.0001, coverage_start_ts=self.D, coverage_end_ts=self.D + 40 * HOUR_MS)
         self.assertEqual(r["funding_source"], "assumed")
+
+class TestSettlementHoles(unittest.TestCase):
+    D = 1704067200000
+    def auto(self, entry_h, exit_h, sett, cov=(0, 400)):
+        return funding_cost_auto("long", self.D + entry_h * HOUR_MS, self.D + exit_h * HOUR_MS, sett, 0.0001, coverage_start_ts=self.D + cov[0] * HOUR_MS, coverage_end_ts=self.D + cov[1] * HOUR_MS)
+    def grid(self, step, n, drop=()):
+        return [(self.D + i * step * HOUR_MS, 0.0002) for i in range(n) if i not in drop]
+    def test_short_hold_with_missing_settlement_is_not_real_zero(self):
+        s = self.grid(8, 20, drop=(3,))           # settlement at hour 24 missing
+        r = self.auto(22, 26, s)                   # 4h hold across the missing hour-24 settlement
+        self.assertEqual(r["funding_source"], "assumed"); self.assertGreater(r["cost"], 0)
+    def test_complete_8h_list_short_hold_is_real(self):
+        s = self.grid(8, 20)
+        r = self.auto(22, 26, s); self.assertEqual(r["funding_source"], "real"); self.assertAlmostEqual(r["cost"], 0.0002)
+        r = self.auto(9, 12, s); self.assertEqual(r["funding_source"], "real"); self.assertAlmostEqual(r["cost"], 0.0)   # no settlement inside, none missing
+    def test_4h_coin_missing_one_is_caught(self):
+        # the old fixed 8h threshold missed this: 4h coin, one settlement missing gives an 8h gap, not more than 8h
+        s = self.grid(4, 40, drop=(6,))
+        r = self.auto(21, 30, s); self.assertEqual(r["funding_source"], "assumed")
+        self.assertEqual(self.auto(21, 30, self.grid(4, 40))["funding_source"], "real")
+    def test_1h_and_2h_coin_holes_caught(self):
+        for step in (1, 2):
+            n = 400 // step
+            self.assertEqual(self.auto(50, 60, self.grid(step, n))["funding_source"], "real")
+            self.assertEqual(self.auto(50, 60, self.grid(step, n, drop=(55 // step,)))["funding_source"], "assumed")
+    def test_no_bracketing_settlement_is_assumed(self):
+        s = self.grid(8, 5)                        # list ends at hour 32
+        self.assertEqual(self.auto(30, 40, s)["funding_source"], "assumed")
+        self.assertEqual(self.auto(-5, 3, s, cov=(-10, 400))["funding_source"], "assumed")
+    def test_helper_single_point_and_big_interval(self):
+        self.assertFalse(settlement_list_complete(1, 2, []))
+        s = [(self.D, 0.1), (self.D + 16 * HOUR_MS, 0.1)]
+        self.assertFalse(settlement_list_complete(self.D + 1, self.D + 5, s))   # 16h gap is not a valid interval
 
 
 class TestSettlementSpacing(unittest.TestCase):
