@@ -111,3 +111,13 @@ new end-to-end test where a symbol lists inside the judgment year.
 **A.15.2 [RULE]** The run commit must contain A.15.1. Commit `271f595bdc47af1fcfb64d64376fe4cefc5788b5`
 (run 47422044020) carries the funding stress wiring but not this, so the run uses the next commit and records
 its hash.
+
+## A.16 Per-window drawdown (2026-12-04 22:58)
+
+**A.16.1 [VERIFIED, gap found]** PREREG 13 item 8 asks for the max drawdown of **each** walk-forward window. The
+run recorded only the worst window (the gate value) plus the 6-block split, which carries no drawdown. Added:
+`per_period` per target in `results.json` (n, net, mean, win rate, max drawdown) and a "Drawdown by walk-forward
+window" section in `summary.md`. Reporting only, no gate changes, 193 python tests pass.
+
+**A.16.2 [RULE]** A run whose output lacks A.16.1 cannot satisfy PREREG 13 item 8 and must say so in the report
+("worst window only, per-window drawdowns not recorded in this run") rather than quietly drop the item.

@@ -20,6 +20,22 @@ BLOCKING = {"duplicate", "out_of_order", "misaligned", "non_positive_price", "im
 class IntegrityError(Exception):
     pass
 
+def _per_period_stats(trades, periods):
+    """PREREG 13 requires the max drawdown of EACH walk-forward window, not only the worst one."""
+    out = {}
+    for name, (a, b) in periods.items():
+        ts = [t for t in trades if a <= int(t.get("entry_ts", 0)) <= b]
+        ts.sort(key=lambda t: (t.get("exit_ts", 0), t.get("entry_ts", 0)))
+        rets = [float(t["net_return"]) for t in ts]
+        out[name] = {
+            "n": len(ts),
+            "net_sum": sum(rets),
+            "mean": (sum(rets) / len(rets)) if rets else 0.0,
+            "win_rate": (sum(1 for x in rets if x > 0) / len(rets)) if rets else 0.0,
+            "max_drawdown": R._max_drawdown(rets) if rets else 0.0,
+        }
+    return out
+
 def run_pipeline(candles_by_symbol, tick_size_by_symbol, trial_log_path, periods=None, targets=(1.5, 2.0, 3.0),
                  n_prior_trials=0, settlements_by_symbol=None, allow_real_run=False, btc_symbol="BTCUSDT",
                  warmup_hours=240, embargo_hours=24, bootstrap_iter=2000, regime_variant="v2_inputs_based", require_regime="TREND_UP",
@@ -120,6 +136,7 @@ def run_pipeline(candles_by_symbol, tick_size_by_symbol, trial_log_path, periods
                              "random_test": rand, "funding_stress": stress, "verdict_all_stress": "PASS" if verdict_all else "FAIL",
                              "note": "random-signal gate wired from backtest/random_gate.py (matched null, PREREG 10.4); "
                                      "a target passes only if the base and every funding stress pass"}
+        out["targets"][r]["per_period"] = _per_period_stats(kept, periods)
     out["correlation"] = correlation_matrix({"R%s" % r: daily_pnl_series(k) for r, k in per_trial.items()})
     out["funding_stress"] = [float(m) for m in funding_stress]
     out["verdict_rule"] = "a target passes only if the 1x base and every funding stress pass (PREREG 10.8)"

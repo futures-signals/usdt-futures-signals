@@ -156,6 +156,13 @@ def summary_markdown(out, meta):
     listed_late = [x["symbol"] for x in surv.get("listing", []) if x.get("note") == "listed_after_history_start"]
     ended_early = [x["symbol"] for x in surv.get("ended", []) if x.get("note") == "data_ended_before_history_end"]
     skipped_universe = sum(int(v.get("rejected_not_in_universe", 0)) for v in rs.values() if isinstance(v, dict))
+    lines.append("## Drawdown by walk-forward window (PREREG 13)")
+    lines.append("")
+    for _r in sorted(out.get("targets", {}), key=lambda x: float(x)):
+        _pp = out["targets"][_r].get("per_period", {})
+        _parts = ["%s: dd %.4f, n %s, net %s" % (_k, _v.get("max_drawdown", 0.0), _v.get("n"), _pct(_v.get("net_sum"))) for _k, _v in _pp.items()]
+        lines.append("- R%s - %s" % (_r, "; ".join(_parts) or "n/a"))
+    lines.append("")
     lines.append("## Universe coverage (PREREG 4, 6, 17.2)")
     lines.append("")
     lines.append("- Symbols that listed after history start: %s" % (", ".join(listed_late) or "none"))
