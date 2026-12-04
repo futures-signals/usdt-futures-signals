@@ -1,0 +1,21 @@
+name: Probe Data Hosts
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe hosts from a GitHub runner
+        run: |
+          probe () {
+            echo "=== $1"
+            curl -s -m 20 -o /tmp/out.txt -w "HTTP:%{http_code} SIZE:%{size_download}\n" "$1"
+            head -c 160 /tmp/out.txt; echo
+          }
+          probe "https://api.bybit.com/v5/market/tickers?category=linear&symbol=BTCUSDT"
+          probe "https://api.bytick.com/v5/market/tickers?category=linear&symbol=BTCUSDT"
+          probe "https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=5"
+          probe "https://fapi.binance.com/fapi/v1/klines?symbol=BTCUSDT&interval=1h&limit=10"
