@@ -1,0 +1,194 @@
+PROBE RUN AT 2026-12-04 11:21 UTC
+
+=== OKX funding rate current BTC-USDT-SWAP
+URL: https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP
+HTTP:200 SIZE:524
+okx_code: 0 msg: 
+rows: 1
+first: {"formulaType": "withRate", "fundingRate": "0.0000526806360212", "fundingTime": "1796400000000", "impactValue": "20000.0000000000000000", "instId": "BTC-USDT-SWAP", "instType": "SWAP", "interestRate": "0.0001000000000000
+last: {"formulaType": "withRate", "fundingRate": "0.0000526806360212", "fundingTime": "1796400000000", "impactValue": "20000.0000000000000000", "instId": "BTC-USDT-SWAP", "instType": "SWAP", "interestRate": "0.0001000000000000
+first_ts: 2026-12-04 16:00 UTC   last_ts: 2026-12-04 16:00 UTC
+
+=== OKX funding rate history limit=100 (newest page)
+URL: https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=100
+HTTP:200 SIZE:19446
+okx_code: 0 msg: 
+rows: 100
+first: {"formulaType": "withRate", "fundingRate": "0.0000359821066954", "fundingTime": "1796371200000", "instId": "BTC-USDT-SWAP", "instType": "SWAP", "method": "current_period", "realizedRate": "0.0000359821066954"}
+last: {"formulaType": "withRate", "fundingRate": "0.0000678976815887", "fundingTime": "1793520000000", "instId": "BTC-USDT-SWAP", "instType": "SWAP", "method": "current_period", "realizedRate": "0.0000678976815887"}
+first_ts: 2026-12-04 08:00 UTC   last_ts: 2026-11-01 08:00 UTC
+
+=== OKX funding history older than 2025-01-01
+URL: https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=100&after=1735689600000
+HTTP:200 SIZE:31
+okx_code: 0 msg: 
+rows: 0
+
+=== OKX funding history older than 2024-01-01
+URL: https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=100&after=1704067200000
+HTTP:200 SIZE:31
+okx_code: 0 msg: 
+rows: 0
+
+=== OKX funding history older than 2023-01-01
+URL: https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=100&after=1672531200000
+HTTP:200 SIZE:31
+okx_code: 0 msg: 
+rows: 0
+
+=== OKX funding history older than 2022-01-01
+URL: https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=100&after=1640995200000
+HTTP:200 SIZE:31
+okx_code: 0 msg: 
+rows: 0
+
+=== OKX funding history older than 2021-01-01
+URL: https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=100&after=1609459200000
+HTTP:200 SIZE:31
+okx_code: 0 msg: 
+rows: 0
+
+=== OKX funding history older than 2020-01-01
+URL: https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=100&after=1577836800000
+HTTP:200 SIZE:31
+okx_code: 0 msg: 
+rows: 0
+
+=== OKX recent candles 1H limit=300
+URL: https://www.okx.com/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=300
+HTTP:200 SIZE:30691
+okx_code: 0 msg: 
+rows: 300
+first: ["1796382000000", "51237", "51392", "51067.2", "51287.8", "252853.7", "2528.537", "129532559.98418", "0"]
+last: ["1795305600000", "60183.2", "60319.5", "60116.8", "60176.5", "143293.43", "1432.9343", "86319996.7717", "1"]
+first_ts: 2026-12-04 11:00 UTC   last_ts: 2026-11-22 00:00 UTC
+
+=== OKX history candles 1H older than 2025-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=1H&after=1735689600000&limit=3
+HTTP:200 SIZE:326
+okx_code: 0 msg: 
+rows: 3
+first: ["1735686000000", "93500.4", "93775.2", "93388.1", "93579.1", "149196.4", "1491.964", "139604491.8402", "1"]
+last: ["1735678800000", "93581.6", "93980", "93522", "93906.2", "131781.7", "1317.817", "123544091.6299", "1"]
+first_ts: 2024-12-31 23:00 UTC   last_ts: 2024-12-31 21:00 UTC
+
+=== OKX history candles 1H older than 2024-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=1H&after=1704067200000&limit=3
+HTTP:200 SIZE:317
+okx_code: 0 msg: 
+rows: 3
+first: ["1704063600000", "42274.6", "42363.6", "42080.4", "42297.7", "415087", "4150.87", "175265999.747", "1"]
+last: ["1704056400000", "42565.4", "42690.1", "42528.4", "42528.4", "200640", "2006.4", "85496942.236", "1"]
+first_ts: 2023-12-31 23:00 UTC   last_ts: 2023-12-31 21:00 UTC
+
+=== OKX history candles 1H older than 2023-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=1H&after=1672531200000&limit=3
+HTTP:200 SIZE:308
+okx_code: 0 msg: 
+rows: 3
+first: ["1672527600000", "16524.9", "16554.3", "16492.7", "16544.8", "106452", "1064.52", "17594457.84", "1"]
+last: ["1672520400000", "16571.5", "16575.3", "16549", "16552", "54053", "540.53", "8952114.364", "1"]
+first_ts: 2022-12-31 23:00 UTC   last_ts: 2022-12-31 21:00 UTC
+
+=== OKX history candles 1H older than 2022-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=1H&after=1640995200000&limit=3
+HTTP:200 SIZE:310
+okx_code: 0 msg: 
+rows: 3
+first: ["1640991600000", "46311", "46499.7", "46145", "46213.9", "147809", "1478.09", "68522393.935", "1"]
+last: ["1640984400000", "45887.8", "46510", "45759.3", "46329.2", "281710", "2817.1", "129906579.286", "1"]
+first_ts: 2021-12-31 23:00 UTC   last_ts: 2021-12-31 21:00 UTC
+
+=== OKX history candles 1H older than 2021-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=1H&after=1609459200000&limit=3
+HTTP:200 SIZE:314
+okx_code: 0 msg: 
+rows: 3
+first: ["1609455600000", "29109.3", "29117.5", "28773", "28918.5", "70227", "702.27", "20330056.94675", "1"]
+last: ["1609448400000", "29145.4", "29178.9", "28903.2", "28970.7", "68523", "685.23", "19907647.406", "1"]
+first_ts: 2020-12-31 23:00 UTC   last_ts: 2020-12-31 21:00 UTC
+
+=== OKX history candles 1H older than 2020-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=1H&after=1577836800000&limit=3
+HTTP:200 SIZE:306
+okx_code: 0 msg: 
+rows: 3
+first: ["1577833200000", "7202.5", "7205.2", "7184.7", "7194.7", "350953", "35.0953", "252538.79566", "1"]
+last: ["1577826000000", "7173.3", "7186.6", "7172.9", "7184.4", "50854", "5.0854", "36521.703775", "1"]
+first_ts: 2019-12-31 23:00 UTC   last_ts: 2019-12-31 21:00 UTC
+
+=== OKX history candles 1H older than 2019-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=1H&after=1546300800000&limit=3
+HTTP:200 SIZE:31
+okx_code: 0 msg: 
+rows: 0
+
+=== OKX recent candles 15m limit=300
+URL: https://www.okx.com/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=15m&limit=300
+HTTP:200 SIZE:30267
+okx_code: 0 msg: 
+rows: 300
+first: ["1796382900000", "51275.8", "51391.7", "51171.4", "51282.4", "61576.68", "615.7668", "31576087.86443", "0"]
+last: ["1796113800000", "60600.1", "60838", "60600", "60803.3", "129129.66", "1291.2966", "78457904.31177", "1"]
+first_ts: 2026-12-04 11:15 UTC   last_ts: 2026-12-01 08:30 UTC
+
+=== OKX history candles 15m older than 2025-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=15m&after=1735689600000&limit=3
+HTTP:200 SIZE:311
+okx_code: 0 msg: 
+rows: 3
+first: ["1735688700000", "93507.9", "93721.2", "93490", "93579.1", "38208.4", "382.084", "35763236.4802", "1"]
+last: ["1735686900000", "93718.4", "93765.8", "93600", "93732", "21221", "212.21", "19877620.7658", "1"]
+first_ts: 2024-12-31 23:45 UTC   last_ts: 2024-12-31 23:15 UTC
+
+=== OKX history candles 15m older than 2024-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=15m&after=1704067200000&limit=3
+HTTP:200 SIZE:310
+okx_code: 0 msg: 
+rows: 3
+first: ["1704066300000", "42255.1", "42297.8", "42223.6", "42297.7", "68065", "680.65", "28764043.262", "1"]
+last: ["1704064500000", "42240.5", "42250", "42080.4", "42197.9", "161966", "1619.66", "68281559.278", "1"]
+first_ts: 2023-12-31 23:45 UTC   last_ts: 2023-12-31 23:15 UTC
+
+=== OKX history candles 15m older than 2023-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=15m&after=1672531200000&limit=3
+HTTP:200 SIZE:300
+okx_code: 0 msg: 
+rows: 3
+first: ["1672530300000", "16550", "16553", "16540.5", "16544.8", "14137", "141.37", "2338992.433", "1"]
+last: ["1672528500000", "16506.9", "16532.1", "16505", "16527.9", "23569", "235.69", "3894124.52", "1"]
+first_ts: 2022-12-31 23:45 UTC   last_ts: 2022-12-31 23:15 UTC
+
+=== OKX history candles 15m older than 2022-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=15m&after=1640995200000&limit=3
+HTTP:200 SIZE:305
+okx_code: 0 msg: 
+rows: 3
+first: ["1640994300000", "46465.5", "46465.5", "46145", "46213.9", "51164", "511.64", "23684849.449", "1"]
+last: ["1640992500000", "46420.8", "46460", "46338.2", "46340.3", "25575", "255.75", "11866372.887", "1"]
+first_ts: 2021-12-31 23:45 UTC   last_ts: 2021-12-31 23:15 UTC
+
+=== OKX history candles 15m older than 2021-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=15m&after=1609459200000&limit=3
+HTTP:200 SIZE:302
+okx_code: 0 msg: 
+rows: 3
+first: ["1609458300000", "28825.1", "28987", "28773", "28918.5", "26131", "261.31", "7549502.48275", "1"]
+last: ["1609456500000", "29076.2", "29095.5", "28960", "28999.9", "9689", "96.89", "2812860.7845", "1"]
+first_ts: 2020-12-31 23:45 UTC   last_ts: 2020-12-31 23:15 UTC
+
+=== OKX history candles 15m older than 2020-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=15m&after=1577836800000&limit=3
+HTTP:200 SIZE:296
+okx_code: 0 msg: 
+rows: 3
+first: ["1577835900000", "7196", "7203", "7191.5", "7194.7", "186146", "18.6146", "133978.5816025", "1"]
+last: ["1577834100000", "7197.9", "7198", "7187.6", "7190.4", "47460", "4.746", "34149.20383", "1"]
+first_ts: 2019-12-31 23:45 UTC   last_ts: 2019-12-31 23:15 UTC
+
+=== OKX history candles 15m older than 2019-01-01
+URL: https://www.okx.com/api/v5/market/history-candles?instId=BTC-USDT-SWAP&bar=15m&after=1546300800000&limit=3
+HTTP:200 SIZE:31
+okx_code: 0 msg: 
+rows: 0
+
