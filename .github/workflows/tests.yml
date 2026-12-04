@@ -76,3 +76,8 @@ jobs:
         run: python3 -m unittest tests.test_breakout_retest -v
         env:
           PYTHONPATH: .
+
+      - name: Regime series tests
+        run: python3 -m unittest tests.test_regime_series -v
+        env:
+          PYTHONPATH: .
