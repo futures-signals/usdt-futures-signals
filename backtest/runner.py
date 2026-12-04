@@ -350,6 +350,7 @@ def run_backtest(
                 "stop": stop,
                 "target": target,
                 "exit_reason": exit_reason,
+                "regime": reg_t,
                 "gross_return": gross,
                 "fees": fees,
                 "funding_cost": funding_cost,
@@ -394,11 +395,13 @@ def run_walk_forward(
     coverage_end_ts=None,
     tick_size_by_symbol=None,
     warmup_hours=240,
+    periods=None,
+    regime_fn_by_symbol=None,
 ):
     results = {}
     stats_by_period = {}
     run_walk_forward.last_stats = stats_by_period
-    for period_name, (p_start, p_end) in PERIODS.items():
+    for period_name, (p_start, p_end) in (periods or PERIODS).items():
         period_trades = []
         for symbol in sorted(candles_by_symbol.keys()):
             candles = candles_by_symbol.get(symbol) or []
@@ -426,6 +429,7 @@ def run_walk_forward(
                 universe_gate=gate,
                 tick_size=(tick_size_by_symbol or {}).get(symbol),
                 warmup_hours=warmup_hours,
+                **({"regime": regime_fn_by_symbol[symbol]} if regime_fn_by_symbol and symbol in regime_fn_by_symbol else {}),
             )
             for tr in trades:
                 tr["symbol"] = symbol

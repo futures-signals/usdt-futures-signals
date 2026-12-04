@@ -58,4 +58,18 @@ class T(unittest.TestCase):
         tr = run_backtest(cs, BreakoutRetestLong(), regime="TREND_UP", stats=st)
         self.assertIsInstance(tr, list)
         for t in tr: self.assertEqual(t["side"], "long")
+
+class TestTargetR(unittest.TestCase):
+    def test_target_distance_scales_with_r(self):
+        from tests.test_breakout_retest import scenario
+        res = {}
+        for R in (1.5, 2.0, 3.0):
+            cs = scenario(); a = atr(cs[:43]); level = max(float(x[2]) for x in cs[20:40])
+            cs[42] = c(42, level + 0.5, level + 1.2, level + 0.1 * a, level + 0.9)
+            s = BreakoutRetestLong(target_r=R).signal(cs, "TREND_UP")
+            risk = float(cs[42][4]) - s["stop"]
+            res[R] = (s["targets"][0] - float(cs[42][4])) / risk
+        for R, got in res.items():
+            self.assertAlmostEqual(got, R, places=9)
+
 if __name__ == "__main__": unittest.main()
