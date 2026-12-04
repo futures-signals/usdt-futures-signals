@@ -1,40 +1,21 @@
-PROBE 3 (funding schedule + delisted history) AT 2026-12-04 11:30 UTC
+PROBE 4 (delisted state check) AT 2026-12-04 11:32 UTC
 
----------- (b) funding settlement schedule
+state=delisted: HTTP:200 code:0 rows:559
+state field distribution: Counter({'live': 559})
+sample instIds: BTC-USD-SWAP, ETH-USD-SWAP, SOL-USD-SWAP, DOGE-USD-SWAP, XRP-USD-SWAP, BCH-USD-SWAP, ADA-USD-SWAP, DOT-USD-SWAP
 
-BTC-USDT-SWAP      HTTP:200 code:0 rate:0.0000543569742329 fundingTime:2026-12-04 16:00 UTC nextFundingTime:2026-12-05 00:00 UTC (00:00)
-ETH-USDT-SWAP      HTTP:200 code:0 rate:0.0000180084925264 fundingTime:2026-12-04 16:00 UTC nextFundingTime:2026-12-05 00:00 UTC (00:00)
-SOL-USDT-SWAP      HTTP:200 code:0 rate:0.0001000000000000 fundingTime:2026-12-04 16:00 UTC nextFundingTime:2026-12-05 00:00 UTC (00:00)
-XRP-USDT-SWAP      HTTP:200 code:0 rate:0.0000961470773292 fundingTime:2026-12-04 16:00 UTC nextFundingTime:2026-12-05 00:00 UTC (00:00)
-DOGE-USDT-SWAP     HTTP:200 code:0 rate:0.0001000000000000 fundingTime:2026-12-04 16:00 UTC nextFundingTime:2026-12-05 00:00 UTC (00:00)
-UNI-USDT-SWAP      HTTP:200 code:0 rate:-0.0000887593859843 fundingTime:2026-12-04 16:00 UTC nextFundingTime:2026-12-05 00:00 UTC (00:00)
-AKE-USDT-SWAP      HTTP:200 code:0 rate:0.0006524359174642 fundingTime:2026-12-04 12:00 UTC nextFundingTime:2026-12-04 16:00 UTC (16:00)
-GRAM-USDT-SWAP     HTTP:200 code:0 rate:-0.0001468306283322 fundingTime:2026-12-04 12:00 UTC nextFundingTime:2026-12-04 16:00 UTC (16:00)
+BTC-USD-SWAP   state:live ctVal:100 ctValCcy:USD listTime:2018-08-28 02:43 UTC expTime:-
+   history-candles: HTTP:200 code:0 rows:3 newest:2026-11-30 00:00 UTC oldest:2026-11-29 22:00 UTC
+   candles recent: HTTP:200 code:0 msg: rows:3
 
----------- (c) delisted instruments
+ETH-USD-SWAP   state:live ctVal:10 ctValCcy:USD listTime:2018-12-21 07:53 UTC expTime:-
+   history-candles: HTTP:200 code:0 rows:3 newest:2026-11-30 00:00 UTC oldest:2026-11-29 22:00 UTC
+   candles recent: HTTP:200 code:0 msg: rows:3
 
-instruments state=delisted: HTTP:200 code:0 msg: rows:559
-   delisted instId: BTC-USD-SWAP
-   delisted instId: ETH-USD-SWAP
-   delisted instId: SOL-USD-SWAP
-   delisted instId: DOGE-USD-SWAP
-   delisted instId: XRP-USD-SWAP
+SOL-USD-SWAP   state:live ctVal:10 ctValCcy:USD listTime:2021-11-25 09:50 UTC expTime:-
+   history-candles: HTTP:200 code:0 rows:3 newest:2026-11-30 00:00 UTC oldest:2026-11-29 22:00 UTC
+   candles recent: HTTP:200 code:0 msg: rows:3
 
-LUNA-USDT-SWAP     instruments: HTTP:200 code:0 msg: state:live ctVal:1
-   history-candles after 2022-05-01: HTTP:200 code:0 msg: rows:0 first_ts:-
-   history-candles after 2022-11-01: HTTP:200 code:0 msg: rows:3 first_ts:2022-10-31 23:00 UTC
-   candles (recent): HTTP:200 code:0 msg: rows:3
-
-FTT-USDT-SWAP      instruments: HTTP:200 code:51001 msg:Instrument ID, Instrument ID code, or Spread ID doesn't exist. state:None ctVal:None
-   history-candles after 2022-05-01: HTTP:200 code:51001 msg:Instrument ID, Instrument ID code, or Spread ID doesn't exist. rows:0 first_ts:-
-   history-candles after 2022-11-01: HTTP:200 code:51001 msg:Instrument ID, Instrument ID code, or Spread ID doesn't exist. rows:0 first_ts:-
-   candles (recent): HTTP:200 code:51001 msg:Instrument ID, Instrument ID code, or Spread ID doesn't exist. rows:0
-
-SRM-USDT-SWAP      instruments: HTTP:200 code:51001 msg:Instrument ID, Instrument ID code, or Spread ID doesn't exist. state:None ctVal:None
-   history-candles after 2022-05-01: HTTP:200 code:51001 msg:Instrument ID, Instrument ID code, or Spread ID doesn't exist. rows:0 first_ts:-
-   history-candles after 2022-11-01: HTTP:200 code:51001 msg:Instrument ID, Instrument ID code, or Spread ID doesn't exist. rows:0 first_ts:-
-   candles (recent): HTTP:200 code:51001 msg:Instrument ID, Instrument ID code, or Spread ID doesn't exist. rows:0
-
-listed-as-delisted BTC-USD-SWAP       history-candles: HTTP:200 code:0 msg: rows:3
-listed-as-delisted ETH-USD-SWAP       history-candles: HTTP:200 code:0 msg: rows:3
-listed-as-delisted SOL-USD-SWAP       history-candles: HTTP:200 code:0 msg: rows:3
+state=live: HTTP:200 rows:559  state distribution:Counter({'live': 559})
+live list contains BTC-USD-SWAP: True
+delisted list contains BTC-USD-SWAP: True
