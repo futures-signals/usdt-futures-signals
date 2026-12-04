@@ -1,8 +1,11 @@
+# Legacy workflow from before the pre-registration. Kept for manual use only.
+# The scheduled run was removed on 2026-12-04: it fails on every fire, which mails the owner,
+# and it is not part of the frozen plan (PREREGISTRATION v1.5 uses OKX candles fetched by
+# tools/run_okx_run.py, and no live signal is allowed before the gates pass, A.8.6).
+# It also pushed public/*.json to the branch on every run, which nothing in the frozen plan reads.
 name: Scanner - Every Hour
 
 on:
-  schedule:
-    - cron: '0 * * * *'
   workflow_dispatch:
 
 jobs:

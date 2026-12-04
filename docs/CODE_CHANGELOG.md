@@ -3,6 +3,30 @@
 Every entry states what changed, why, what proves it, and whether it can affect a result.
 No real-data run exists at any of these entries, so no trial is added to N by any of them.
 
+## 2026-12-04 22:56 EET — pool file in the tool's key form, one-time run workflow (working agent)
+
+**Why.** Two gaps between the run entry point and a run that can actually start. First, `data/okx/symbols.txt`
+was written in `-USDT-SWAP` form as addendum 2 records the pool, but `cmd_fetch` keys the candle map by the
+literal line and the tick-size map by `from_okx_symbol` (`BTCUSDT`), so its own "no tick size for" check
+aborted the fetch before writing anything. Second, nothing in the repo could execute the run end to end.
+
+**Changed**
+
+| file | change |
+|---|---|
+| `data/okx/symbols.txt` | same 30 coins, same order, now `BTCUSDT`-style (the form `to_okx_symbol` accepts and `from_okx_symbol` returns). |
+| `.github/workflows/one-time-real-run.yml` | **new.** `workflow_dispatch` only. Requires the input `OWNER-GO`, verifies the frozen document, both addenda and the manifest, fetches into the runner's temp directory so the tree stays clean, runs with `--commit $GITHUB_SHA --confirm-owner-go`, commits `runs/ledger.json` back to the branch so the one-run guard survives, and uploads the four output files as an artifact. No secrets. |
+
+**Proof.** The fetch handoff was checked with the two network calls stubbed: with the old file, `cmd_fetch`
+raised `GuardError: no tick size for: …` for all 30 symbols; with the new file it returns 0 and the candle and
+tick-size maps have the same 30 keys. `to_okx_symbol`/`from_okx_symbol` round-trip for every line. The workflow
+parses as YAML and is manual-only. The suite is unchanged and green.
+
+**Effect on the frozen document.** None. The pool is the same 30 coins in the same order; only the spelling of
+each line changed, from the instrument id to the key form the code uses.
+
+**Not done.** The run is not dispatched. No fetch, no pipeline execution, no result.
+
 ## 2026-12-04 22:50 EET — assumed-funding stress runs wired, run entry point and ledger
 
 **Why.** The owner approved the real-data run and asked for the 1x/3x funding stress runs to be wired first

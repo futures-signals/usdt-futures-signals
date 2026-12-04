@@ -1,0 +1,140 @@
+# One-time real-data run on the frozen pre-registration (PREREGISTRATION v1.5, Appendix A addendum 2).
+#
+# Manual only: workflow_dispatch. It never fires on a push, a schedule or a pull request.
+#
+# The steps follow PREREG A.13.1 (fetch and run are separate) and A.10.2 (the run records the exact commit):
+#   1. confirm  - stops unless the input is typed as OWNER-GO. Nothing is fetched before this passes.
+#   2. verify   - the frozen document, both addenda and the code manifest must verify against the tree.
+#   3. fetch    - OKX 1H candles and tick sizes for the 30-symbol pool, written into the runner's temp
+#                 directory, outside the checkout, so the working tree stays clean for the run guard.
+#   4. run      - the frozen pipeline with --commit <checked-out SHA> and --confirm-owner-go. Writes
+#                 results.json, summary.md, survivorship.json and trial_log.json, and appends one entry to
+#                 runs/ledger.json.
+#   5. ledger   - commits runs/ledger.json back to the branch, so the "one run only on 2025" guard is real
+#                 for the next dispatch and not just for the life of one runner.
+#   6. upload   - the four output files plus the ledger as an artifact.
+#
+# The run itself refuses on a dirty tree, on a --commit that is not HEAD, on a judgment year other than
+# 2025, when a completed 2025 run already exists in the ledger, and when the data-integrity check fails.
+#
+# No secrets. The only credential is the workflow's own GITHUB_TOKEN, used to push the ledger entry.
+
+name: one-time-real-run
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_owner_go:
+        description: 'Type OWNER-GO. Anything else stops the job before it fetches anything.'
+        required: true
+        type: string
+      start_ms:
+        description: 'History start, epoch milliseconds UTC'
+        required: true
+        default: '1577836800000'
+      end_ms:
+        description: 'History end, epoch milliseconds UTC'
+        required: true
+        default: '1798761600000'
+
+concurrency:
+  group: one-time-real-run
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  real-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - name: Confirm the owner's go
+        env:
+          CONFIRM: ${{ inputs.confirm_owner_go }}
+        run: |
+          if [ "$CONFIRM" != "OWNER-GO" ]; then
+            echo "Refusing: the confirm input must be exactly OWNER-GO. Nothing was fetched and nothing was run."
+            exit 1
+          fi
+          echo "Owner go confirmed."
+
+      - name: Checkout the commit this run will record
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Verify the frozen documents and the code manifest
+        run: |
+          set -e
+          sha256sum -c docs/CODE_MANIFEST.sha256
+          cd docs
+          sha256sum -c PREREGISTRATION_v1.5_FROZEN.sha256
+          sha256sum -c PREREG_v1.5_APPENDIX_A_ADDENDUM_1.sha256
+          sha256sum -c PREREG_v1.5_APPENDIX_A_ADDENDUM_2.sha256
+          echo "Frozen document, addenda and manifest all verify."
+          echo "Recording code commit: $GITHUB_SHA"
+
+      - name: Fetch OKX 1H candles and tick sizes (network only, produces no result)
+        env:
+          PYTHONPATH: .
+          START_MS: ${{ inputs.start_ms }}
+          END_MS: ${{ inputs.end_ms }}
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/okx"
+          python -m tools.run_okx_run fetch \
+            --symbols data/okx/symbols.txt \
+            --data-dir "$RUNNER_TEMP/okx" \
+            --start "$START_MS" \
+            --end "$END_MS"
+
+      - name: Run the frozen pipeline
+        env:
+          PYTHONPATH: .
+        run: |
+          set -e
+          python -m tools.run_okx_run run \
+            --candles "$RUNNER_TEMP/okx/candles.json" \
+            --tick-sizes "$RUNNER_TEMP/okx/tick_sizes.json" \
+            --commit "$GITHUB_SHA" \
+            --confirm-owner-go \
+            --out "$RUNNER_TEMP/run" \
+            --ledger runs/ledger.json \
+            --repo-dir .
+
+      - name: Commit the ledger entry
+        if: success()
+        run: |
+          set -e
+          if [ ! -f runs/ledger.json ]; then
+            echo "No ledger was written, so the run did not complete. Nothing to commit."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add runs/ledger.json
+          if git diff --cached --quiet; then
+            echo "Ledger unchanged."
+            exit 0
+          fi
+          git commit -m "Run ledger: one completed real-data run, judgment year 2025, code commit ${GITHUB_SHA}"
+          git push origin "HEAD:refs/heads/${{ github.ref_name }}"
+
+      - name: Upload the run outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: real-run-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/run/results.json
+            ${{ runner.temp }}/run/summary.md
+            ${{ runner.temp }}/run/survivorship.json
+            ${{ runner.temp }}/run/trial_log.json
+            runs/ledger.json
+          if-no-files-found: warn
