@@ -106,3 +106,8 @@ jobs:
         run: python3 -m unittest tests.test_regime_inputs_report -v
         env:
           PYTHONPATH: .
+
+      - name: Coin regime share tests
+        run: python3 -m unittest tests.test_coin_regime_share -v
+        env:
+          PYTHONPATH: .
