@@ -100,18 +100,51 @@ def _closed_candles_up_to(candles, t):
             out.append(c)
     return out
 
-def _slippage_rate(candle, trade_size_usd, slippage_multiplier=1.0, lam=BASE_SLIPPAGE_LAMBDA):
-    close = _candle_close(candle)
-    if close <= 0:
+MAX_SLIPPAGE_RATE_PER_SIDE = 0.00125
+
+HALF_SPREAD_TIERS = (
+    (500_000_000, 0.00005, 0.00002, 0.00010),
+    (100_000_000, 0.00010, 0.00005, 0.00020),
+    (60_000_000, 0.00020, 0.00010, 0.00040),
+    (0, 0.00040, 0.00020, 0.00080),
+)
+
+def _candle_quote(candle):
+    try:
+        return float(candle[7])
+    except (IndexError, ValueError, TypeError):
         return 0.0
-    spread_proxy = (_candle_high(candle) - _candle_low(candle)) / close
-    half_spread = 0.5 * spread_proxy
+
+def _half_spread_for_turnover(turnover_usd, bound="base"):
+    if bound not in ("base", "low", "high"):
+        raise ValueError("bound must be 'base', 'low', or 'high'")
+    idx = {"base": 1, "low": 2, "high": 3}[bound]
+    for threshold, base, low, high in HALF_SPREAD_TIERS:
+        if turnover_usd >= threshold:
+            values = (base, low, high)
+            return values[idx - 1] if False else [base, low, high][idx - 1]
+    return HALF_SPREAD_TIERS[-1][idx]
+
+def _slippage_rate(candle, trade_size_usd, slippage_multiplier=1.0, lam=BASE_SLIPPAGE_LAMBDA, spread_bound="base"):
+    if candle is None:
+        raise ValueError("candle is required")
+    if float(trade_size_usd) < 0:
+        raise ValueError("trade_size_usd must be >= 0")
+    if float(slippage_multiplier) < 0:
+        raise ValueError("slippage_multiplier must be >= 0")
     turnover = _candle_quote(candle)
-    if turnover and turnover > 0:
-        impact = lam * (float(trade_size_usd) / turnover)
+    if turnover <= 0:
+        half_spread = HALF_SPREAD_TIERS[-1][{"base": 1, "low": 2, "high": 3}[spread_bound]]
+        impact = float(lam)
     else:
-        impact = lam
-    return (half_spread + impact) * float(slippage_multiplier)
+        half_spread = _half_spread_for_turnover(turnover, bound=spread_bound)
+        impact = float(lam) * (float(trade_size_usd) / turnover)
+    total = (half_spread + impact) * float(slippage_multiplier)
+    if total > MAX_SLIPPAGE_RATE_PER_SIDE:
+        total = MAX_SLIPPAGE_RATE_PER_SIDE
+    if total < 0:
+        total = 0.0
+    return total
 
 def run_backtest(
     candles,

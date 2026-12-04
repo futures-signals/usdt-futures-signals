@@ -7,6 +7,8 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from backtest.runner import (
+    MAX_SLIPPAGE_RATE_PER_SIDE,
+    _slippage_rate,
     HOUR_MS,
     DummyRandomStrategy,
     RandomSignalStrategy,
@@ -169,6 +171,127 @@ class TestRunner(unittest.TestCase):
         for period_trades in out.values():
             for t in period_trades:
                 self.assertIn(t["period"], ("tune", "validation", "judgment"))
+
+class TestCorrectedSlippage(unittest.TestCase):
+    def _candle(self, high, low, quote, close=100.0):
+        return ["0", str(close), str(high), str(low), str(close), "10", "1000", str(quote), "1"]
+
+    def test_high_volatility_does_not_raise_slippage(self):
+        calm = self._candle(high=100.5, low=99.5, quote=200_000_000)
+        volatile = self._candle(high=110.0, low=90.0, quote=200_000_000)
+        calm_rate = _slippage_rate(calm, 1000.0, slippage_multiplier=1.0)
+        volatile_rate = _slippage_rate(volatile, 1000.0, slippage_multiplier=1.0)
+        self.assertEqual(calm_rate, volatile_rate)
+
+    def test_extreme_volatility_does_not_raise_slippage(self):
+        calm = self._candle(high=101.0, low=99.0, quote=200_000_000)
+        crash = self._candle(high=150.0, low=50.0, quote=200_000_000)
+        self.assertEqual(
+            _slippage_rate(calm, 1000.0, slippage_multiplier=1.0),
+            _slippage_rate(crash, 1000.0, slippage_multiplier=1.0),
+        )
+
+    def test_high_volatility_does_not_raise_slippage_doubled(self):
+        calm = self._candle(high=100.5, low=99.5, quote=200_000_000)
+        volatile = self._candle(high=120.0, low=80.0, quote=200_000_000)
+        self.assertEqual(
+            _slippage_rate(calm, 1000.0, slippage_multiplier=2.0),
+            _slippage_rate(volatile, 1000.0, slippage_multiplier=2.0),
+        )
+
+    def test_slippage_never_exceeds_cap(self):
+        huge_candle = self._candle(high=200.0, low=0.0, quote=60_000_000)
+        rate = _slippage_rate(huge_candle, 100_000_000.0, slippage_multiplier=10.0)
+        self.assertLessEqual(rate, MAX_SLIPPAGE_RATE_PER_SIDE)
+        self.assertEqual(rate, MAX_SLIPPAGE_RATE_PER_SIDE)
+
+    def test_slippage_cap_applies_after_multiplier(self):
+        candle = self._candle(high=101.0, low=99.0, quote=60_000_000)
+        base = _slippage_rate(candle, 1000.0, slippage_multiplier=1.0)
+        doubled = _slippage_rate(candle, 1000.0, slippage_multiplier=2.0)
+        self.assertAlmostEqual(doubled, base * 2.0)
+        capped = _slippage_rate(candle, 1000.0, slippage_multiplier=100.0)
+        self.assertEqual(capped, MAX_SLIPPAGE_RATE_PER_SIDE)
+
+    def test_tier_500m_half_spread(self):
+        candle = self._candle(high=101.0, low=99.0, quote=600_000_000)
+        rate = _slippage_rate(candle, 0.0, slippage_multiplier=1.0)
+        self.assertAlmostEqual(rate, 0.00005)
+
+    def test_tier_100m_half_spread(self):
+        candle = self._candle(high=101.0, low=99.0, quote=200_000_000)
+        rate = _slippage_rate(candle, 0.0, slippage_multiplier=1.0)
+        self.assertAlmostEqual(rate, 0.00010)
+
+    def test_tier_60m_half_spread(self):
+        candle = self._candle(high=101.0, low=99.0, quote=80_000_000)
+        rate = _slippage_rate(candle, 0.0, slippage_multiplier=1.0)
+        self.assertAlmostEqual(rate, 0.00020)
+
+    def test_tier_below_60m_half_spread(self):
+        candle = self._candle(high=101.0, low=99.0, quote=10_000_000)
+        rate = _slippage_rate(candle, 0.0, slippage_multiplier=1.0)
+        self.assertAlmostEqual(rate, 0.00040)
+
+    def test_tier_boundary_500m(self):
+        just_below = self._candle(high=101.0, low=99.0, quote=499_999_999)
+        at = self._candle(high=101.0, low=99.0, quote=500_000_000)
+        self.assertAlmostEqual(_slippage_rate(just_below, 0.0), 0.00010)
+        self.assertAlmostEqual(_slippage_rate(at, 0.0), 0.00005)
+
+    def test_tier_boundary_100m(self):
+        just_below = self._candle(high=101.0, low=99.0, quote=99_999_999)
+        at = self._candle(high=101.0, low=99.0, quote=100_000_000)
+        self.assertAlmostEqual(_slippage_rate(just_below, 0.0), 0.00020)
+        self.assertAlmostEqual(_slippage_rate(at, 0.0), 0.00010)
+
+    def test_impact_scales_with_size_over_turnover(self):
+        candle = self._candle(high=101.0, low=99.0, quote=100_000_000)
+        small = _slippage_rate(candle, 1000.0, slippage_multiplier=1.0, lam=0.0005)
+        large = _slippage_rate(candle, 10000.0, slippage_multiplier=1.0, lam=0.0005)
+        self.assertAlmostEqual(small, 0.00010 + 0.0005 * (1000.0 / 100_000_000))
+        self.assertAlmostEqual(large, 0.00010 + 0.0005 * (10000.0 / 100_000_000))
+        self.assertGreater(large, small)
+
+    def test_impact_zero_when_size_zero(self):
+        candle = self._candle(high=101.0, low=99.0, quote=100_000_000)
+        rate = _slippage_rate(candle, 0.0, slippage_multiplier=1.0)
+        self.assertAlmostEqual(rate, 0.00010)
+
+    def test_spread_bound_low_high(self):
+        candle = self._candle(high=101.0, low=99.0, quote=200_000_000)
+        low = _slippage_rate(candle, 0.0, slippage_multiplier=1.0, spread_bound="low")
+        base = _slippage_rate(candle, 0.0, slippage_multiplier=1.0, spread_bound="base")
+        high = _slippage_rate(candle, 0.0, slippage_multiplier=1.0, spread_bound="high")
+        self.assertAlmostEqual(low, 0.00005)
+        self.assertAlmostEqual(base, 0.00010)
+        self.assertAlmostEqual(high, 0.00020)
+        self.assertLess(low, base)
+        self.assertLess(base, high)
+
+    def test_old_bug_would_fail(self):
+        candle = self._candle(high=101.0, low=99.0, quote=200_000_000)
+        old_buggy = 0.5 * (101.0 - 99.0) / 100.0
+        self.assertAlmostEqual(old_buggy, 0.01)
+        corrected = _slippage_rate(candle, 1000.0, slippage_multiplier=1.0)
+        self.assertLess(corrected, 0.001)
+        self.assertNotAlmostEqual(corrected, old_buggy)
+
+    def test_zero_turnover_uses_widest_tier(self):
+        candle = self._candle(high=101.0, low=99.0, quote=0)
+        rate = _slippage_rate(candle, 0.0, slippage_multiplier=1.0)
+        self.assertAlmostEqual(rate, 0.00040 + 0.0005)
+
+    def test_negative_size_rejected(self):
+        candle = self._candle(high=101.0, low=99.0, quote=100_000_000)
+        with self.assertRaises(ValueError):
+            _slippage_rate(candle, -100.0)
+
+    def test_invalid_spread_bound_rejected(self):
+        candle = self._candle(high=101.0, low=99.0, quote=100_000_000)
+        with self.assertRaises(ValueError):
+            _slippage_rate(candle, 1000.0, spread_bound="middle")
+
 
 if __name__ == "__main__":
     unittest.main()
