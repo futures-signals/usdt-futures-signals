@@ -159,3 +159,8 @@ jobs:
         run: python3 -m unittest tests.test_run_entry -v
         env:
           PYTHONPATH: .
+
+      - name: Data quality and preflight tests
+        run: python3 -m unittest tests.test_data_quality -v
+        env:
+          PYTHONPATH: .

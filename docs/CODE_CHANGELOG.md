@@ -3,28 +3,39 @@
 Every entry states what changed, why, what proves it, and whether it can affect a result.
 No real-data run exists at any of these entries, so no trial is added to N by any of them.
 
-## 2026-12-05 00:08 EET — fetch crashed building the tick-size map (fixed, now tested)
+## 2026-12-05 00:14 EET — two more dispatch failures found before the download, and a preflight that spends no dispatch
 
-**Why.** Run 47424564628 on commit `e4da8a1` downloaded all 30 symbols — every one complete, 0 gaps — and then
-died after the last one, in `tools/run_okx_run.py` line 255: `for item in instruments.get("data", []):`,
-`AttributeError: 'list' object has no attribute 'get'`. `data/okx_client.get_instruments()` already returns the
-data list itself (`return data.get("data", [])`), so the caller was wrong. Not a data problem and not an OKX
-problem: the download had finished before the crash.
+**Why.** The fetch crash in run 47424564628 was not the only thing standing between the run and a result. Two
+more would have failed after a second ~63-minute download, both code, neither data:
+
+1. **Symbol spelling.** `symbols.txt` was read as `BTCUSDT`, but the candle and tick-size keys were written in
+   whatever spelling the file carried. A file in the `-USDT-SWAP` form would have written `BTC-USDT-SWAP` keys
+   and then aborted with "no tick size for: ..." after the download, because `load_candles` needs `BTCUSDT`.
+2. **Dirty tree.** `check_commit` counted untracked files as dirt, and `fetch` writes `data/okx/*.json` into the
+   checkout, so the `run` step would have refused with "working tree is dirty" after the download.
 
 **Changed**
 
 | file | change |
 |---|---|
-| `tools/run_okx_run.py` | the tick-size loop takes the list directly and unwraps only if a dict comes back. |
-| `tests/test_run_entry.py` | **two new tests.** `test_fetch_accepts_the_real_get_instruments_shape` stubs `get_instruments` with the shape it really returns, a list — the earlier hand test stubbed `{"data": [...]}`, which agreed with the bug and hid it. `test_cmd_run_reads_what_cmd_fetch_wrote` runs `cmd_fetch` with stubs, then feeds the exact files it wrote into `cmd_run` and checks `results.json`, `summary.md`, `survivorship.json`, `trial_log.json` and the ledger entry. |
+| `tools/run_okx_run.py` | `tick_map_from_instruments` replaces the inline tick loop (accepts the list the API really returns and a wrapped dict); `canonical_symbols` reduces every accepted spelling to one key and refuses a bad symbol before any download; `check_commit` ignores untracked files (`--untracked-files=no`) and pins the input files by SHA-256 in `meta.input_files`; `fetch` prints the incomplete symbols. |
+| `tools/preflight.py` | **new.** Applies the pipeline's own `BLOCKING` set to the fetched files, per symbol, and exits non-zero if the run would abort at its integrity step. Nothing is evaluated and no number is produced. |
+| `backtest/pipeline.py` | `data_quality` in `results.json` (symbols with gaps, total, worst and where) for information only. **PREREG 18.9 is unchanged: a gap beyond 2 bars still blocks.** |
+| `.gitignore` | `data/okx/`, `runs/`. |
+| `tests/test_data_quality.py` | **new, 12 tests.** Gap beyond 2 bars blocks; structural problems still block; a symbol that lists after the window, one entirely before it and an empty one do not stop the run; tick map both shapes; canonical spelling; a bad symbol refused before download; untracked data files not dirty while a modified tracked file is; input hashing; preflight pass/fail on clean data, a duplicate bar, a gap, and a missing BTCUSDT or tick size. |
+| `tests/test_run_entry.py` | the two real-shape tests from `73758f1` are kept (`test_fetch_accepts_the_real_get_instruments_shape`, `test_cmd_run_reads_what_cmd_fetch_wrote`); `test_dirty_tree_is_refused` now dirties a tracked file, since untracked files are inputs. |
+| `.github/workflows/tests.yml` | runs `tests.test_data_quality`. |
 
-**Proof.** `tests/test_run_entry.py`: 14 tests pass, including the two new ones. The fetch-to-run handoff is now a
-test, not an inspection.
+**Supersedes** `73758f1`'s one-line tick fix, which is replaced by `tick_map_from_instruments`. Its tests stay.
+**Addendum 2 A.17.3 is withdrawn:** the gap amendment is not made. The gap diagnostic found zero gaps of any size
+in all 30 symbols (candle file SHA-256 `2c0efe27...9c9d`), so 18.9 stands as frozen and no rule was changed.
 
-**Effect on the frozen document.** None. No addendum change: the failure was code, after the data was fetched,
-and no evaluation ran.
+**Proof.** 260 python tests pass by discovery; the two touched modules run 28. `tools/preflight.py` run on the
+fetched candles: 30 symbols, no blocking problem.
 
-**Not done.** No run result exists. The run is dispatched again on the commit that carries this fix.
+**Effect on the frozen document.** None. `PREREGISTRATION_v1.5_FROZEN.md` and both tags are untouched.
+
+**Not done.** No run result exists. The run is dispatched again on the commit that carries this.
 
 ## 2026-12-04 22:50 EET — assumed-funding stress runs wired, run entry point and ledger
 

@@ -77,7 +77,7 @@ def check_commit(commit, repo_dir="."):
         raise GuardError("--commit is required: the run must record the exact code commit it uses")
     try:
         head = subprocess.check_output(["git", "-C", repo_dir, "rev-parse", "HEAD"], stderr=subprocess.DEVNULL).decode().strip()
-        dirty = subprocess.check_output(["git", "-C", repo_dir, "status", "--porcelain"], stderr=subprocess.DEVNULL).decode().strip()
+        dirty = subprocess.check_output(["git", "-C", repo_dir, "status", "--porcelain", "--untracked-files=no"], stderr=subprocess.DEVNULL).decode().strip()
     except (OSError, subprocess.CalledProcessError):
         return info          # not a git checkout: the caller's commit string is all we have, and it is recorded
     info["git_head"] = head
@@ -156,6 +156,13 @@ def summary_markdown(out, meta):
     listed_late = [x["symbol"] for x in surv.get("listing", []) if x.get("note") == "listed_after_history_start"]
     ended_early = [x["symbol"] for x in surv.get("ended", []) if x.get("note") == "data_ended_before_history_end"]
     skipped_universe = sum(int(v.get("rejected_not_in_universe", 0)) for v in rs.values() if isinstance(v, dict))
+    dq = out.get("data_quality") or {}
+    lines.append("## Data quality")
+    lines.append("")
+    lines.append("- Gaps: %s symbols, %s gaps in total, worst %s bars (%s)." % (dq.get("symbols_with_gaps"),
+                 dq.get("total_gaps"), dq.get("worst_gap_bars"), dq.get("worst_gap_symbol")))
+    lines.append("- Policy: %s" % dq.get("gap_policy"))
+    lines.append("")
     lines.append("## Drawdown by walk-forward window (PREREG 13)")
     lines.append("")
     for _r in sorted(out.get("targets", {}), key=lambda x: float(x)):
@@ -190,9 +197,23 @@ def summary_markdown(out, meta):
     lines.append("")
     return "\n".join(lines)
 
+def file_hashes(paths):
+    import hashlib
+    out = {}
+    for name, path in (paths or {}).items():
+        try:
+            h = hashlib.sha256()
+            with open(path, "rb") as f:
+                for chunk in iter(lambda: f.read(1 << 20), b""):
+                    h.update(chunk)
+            out[name] = {"path": os.path.abspath(path), "sha256": h.hexdigest(), "bytes": os.path.getsize(path)}
+        except OSError as e:
+            out[name] = {"path": os.path.abspath(path), "error": str(e)}
+    return out
+
 def run_real(candles_by_symbol, tick_size_by_symbol, out_dir, commit, judgment_year=JUDGMENT_YEAR,
              trial_log_path=None, ledger_path=None, repo_dir=".", bootstrap_iter=2000, random_draws=None,
-             funding_stress=(1.0, 3.0), confirm=False):
+             funding_stress=(1.0, 3.0), confirm=False, input_files=None):
     if not confirm:
         raise GuardError("refusing to run: the owner's explicit go (--confirm-owner-go) is required")
     commit_info = check_commit(commit, repo_dir=repo_dir)
@@ -214,6 +235,7 @@ def run_real(candles_by_symbol, tick_size_by_symbol, out_dir, commit, judgment_y
         "run_id": run_id, "judgment_year": int(judgment_year), "n_symbols": len(candles_by_symbol),
         "periods": {k: list(v) for k, v in PERIODS.items()}, "seconds": round(time.time() - started, 1),
         "funding_stress": list(funding_stress), "data_source": "OKX 1H",
+        "input_files": file_hashes(input_files),
     }
     payload = {"meta": meta, "result": out}
     with open(os.path.join(out_dir, "results.json"), "w", encoding="utf-8") as f:
@@ -231,16 +253,48 @@ def run_real(candles_by_symbol, tick_size_by_symbol, out_dir, commit, judgment_y
     })
     return out, meta
 
+def canonical_symbols(raw_symbols):
+    """Any accepted spelling (BTCUSDT, BTC-USDT-SWAP, lowercase) becomes the one key used everywhere."""
+    from data import okx_client
+    out = []
+    for s in raw_symbols:
+        try:
+            canon = okx_client.from_okx_symbol(okx_client.to_okx_symbol(s))
+        except ValueError as e:
+            raise GuardError("bad symbol %r: %s" % (s, e))
+        if canon not in out:
+            out.append(canon)
+    return out
+
+def tick_map_from_instruments(instruments):
+    """OKX /public/instruments returns a LIST of dicts (get_instruments already unwraps .data).
+    Accepts either shape so this cannot break the run again."""
+    from data import okx_client
+    items = instruments.get("data", []) if isinstance(instruments, dict) else (instruments or [])
+    tick = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        try:
+            sym = okx_client.from_okx_symbol(item["instId"])
+            tick[sym] = float(item["tickSz"])
+        except (ValueError, KeyError, TypeError):
+            continue
+    return tick
+
 def cmd_fetch(args):
     from data import okx_client
-    symbols = []
+    raw = []
     with open(args.symbols, "r", encoding="utf-8") as f:
         for line in f:
             s = line.strip()
             if s and not s.startswith("#"):
-                symbols.append(s)
-    if not symbols:
+                raw.append(s)
+    if not raw:
         raise GuardError("no symbols in %s" % args.symbols)
+    symbols = canonical_symbols(raw)
+    if "BTCUSDT" not in symbols:
+        raise GuardError("BTCUSDT is required: the regime classifier uses it as the market series")
     os.makedirs(args.data_dir, exist_ok=True)
     candles = {}
     report = []
@@ -250,16 +304,7 @@ def cmd_fetch(args):
         candles[sym] = res["candles"]
         report.append({"symbol": sym, "candles": len(res["candles"]), "gaps": len(res["gaps"]), "complete": res["complete"]})
         print("%-12s candles=%5d gaps=%d complete=%s" % (sym, len(res["candles"]), len(res["gaps"]), res["complete"]))
-    instruments = okx_client.get_instruments("SWAP")
-    if isinstance(instruments, dict):          # get_instruments returns the data list itself; tolerate either shape
-        instruments = instruments.get("data", [])
-    tick = {}
-    for item in instruments:
-        try:
-            sym = okx_client.from_okx_symbol(item["instId"])
-        except ValueError:
-            continue
-        tick[sym] = float(item["tickSz"])
+    tick = tick_map_from_instruments(okx_client.get_instruments("SWAP"))
     missing = [s for s in symbols if s not in tick]
     if missing:
         raise GuardError("no tick size for: %s" % ", ".join(missing))
@@ -267,7 +312,9 @@ def cmd_fetch(args):
         json.dump(candles, f)
     with open(os.path.join(args.data_dir, "tick_sizes.json"), "w", encoding="utf-8") as f:
         json.dump({s: tick[s] for s in symbols}, f, indent=2)
-    print(json.dumps({"symbols": len(symbols), "candles_file": os.path.join(args.data_dir, "candles.json")}, indent=2))
+    incomplete = [r["symbol"] for r in report if not r["complete"]]
+    print(json.dumps({"symbols": len(symbols), "candles_file": os.path.join(args.data_dir, "candles.json"),
+                      "incomplete": incomplete}, indent=2))
     return 0
 
 def cmd_run(args):
@@ -276,7 +323,8 @@ def cmd_run(args):
     try:
         out, meta = run_real(candles, tick, args.out, args.commit, trial_log_path=args.trial_log,
                              ledger_path=args.ledger, repo_dir=args.repo_dir, bootstrap_iter=args.bootstrap_iter,
-                             random_draws=args.random_draws, confirm=args.confirm_owner_go)
+                             random_draws=args.random_draws, confirm=args.confirm_owner_go,
+                             input_files={"candles": args.candles, "tick_sizes": args.tick_sizes})
     except P.IntegrityError as e:
         raise GuardError("data integrity check failed, run aborted before any evaluation: %s" % str(e)[:2000])
     print(summary_markdown(out, meta))

@@ -15,6 +15,8 @@ from data.universe_pit import survivorship_log as universe_survivorship
 from strategies.breakout_retest import BreakoutRetestLong
 
 HOUR_MS = 3600 * 1000
+# PREREG 18.9 stands unchanged: a gap beyond 2 bars is a blocking integrity failure. The gap counts are
+# still reported in data_quality, for information only; they change nothing about the gate.
 BLOCKING = {"duplicate", "out_of_order", "misaligned", "non_positive_price", "impossible_ohlc", "negative_volume", "bad_confirm", "bad_length", "unparsable", "gap"}
 
 class IntegrityError(Exception):
@@ -48,6 +50,9 @@ def run_pipeline(candles_by_symbol, tick_size_by_symbol, trial_log_path, periods
     bad = {s: p for s, p in problems.items() if any(x["kind"] in BLOCKING for x in p)}
     if bad:
         raise IntegrityError({s: p[:5] for s, p in bad.items()})
+    gaps_by_symbol = {s: [x for x in ps if x["kind"] == "gap"] for s, ps in problems.items()}
+    gaps_by_symbol = {s: g for s, g in gaps_by_symbol.items() if g}
+    worst_gap = {s: max(int(g.get("missing_bars", 0)) for g in gs) for s, gs in gaps_by_symbol.items()}
     # 2. regime table at every hourly decision time inside the periods
     lo = min(a for a, _ in periods.values()); hi = max(b for _, b in periods.values())
     times = [t for t in range(lo, hi + 1, HOUR_MS)]
@@ -76,6 +81,14 @@ def run_pipeline(candles_by_symbol, tick_size_by_symbol, trial_log_path, periods
         var_sr = None
     out = {"n_trials": n_total, "var_sr": var_sr, "targets": {}, "regime_stats": {k: dict(v) for k, v in getattr(R.run_walk_forward, "last_stats", {}).items()}}
     # PREREG section 6: survivorship log and per-symbol coverage for every coin in the available data
+    out["data_quality"] = {
+        "gap_policy": "gaps beyond 2 bars block the run (PREREG 18.9 unchanged); these counts are reported for information only",
+        "symbols_with_gaps": len(gaps_by_symbol),
+        "total_gaps": sum(len(g) for g in gaps_by_symbol.values()),
+        "worst_gap_bars": max(worst_gap.values()) if worst_gap else 0,
+        "worst_gap_symbol": max(worst_gap, key=worst_gap.get) if worst_gap else None,
+        "per_symbol": {s: {"gaps": len(gs), "worst_gap_bars": worst_gap.get(s, 0)} for s, gs in gaps_by_symbol.items()},
+    }
     out["survivorship"] = universe_survivorship(candles_by_symbol, lo, hi)
     out["coverage"] = {}
     for _sym, _cs in candles_by_symbol.items():

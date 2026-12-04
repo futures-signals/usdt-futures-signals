@@ -121,3 +121,42 @@ window" section in `summary.md`. Reporting only, no gate changes, 193 python tes
 
 **A.16.2 [RULE]** A run whose output lacks A.16.1 cannot satisfy PREREG 13 item 8 and must say so in the report
 ("worst window only, per-window drawdowns not recorded in this run") rather than quietly drop the item.
+
+## A.17 The first dispatch failed: three real-API assumptions, and one rule that needs the owner (2026-12-05 00:10)
+
+**A.17.1 [FIX, verified by test]** `cmd_fetch` read the instrument list as `instruments.get("data")`, but
+`okx_client.get_instruments` already unwraps `.data` and returns a **list**. Data had downloaded; the tick-size
+map then crashed. Fixed by `tick_map_from_instruments`, which accepts either shape, and by
+`canonical_symbols`, which reduces every accepted spelling (`BTCUSDT`, `btc-usdt-swap`, `BTC-USDT-SWAP`) to the
+one key used in `candles.json`, in `tick_sizes.json` and by `load_candles` (which requires `BTCUSDT`). Without
+the second fix, a symbols file written in the `-USDT-SWAP` form would have produced candles under that name and
+then failed with "no tick size for: ..." after the download.
+
+**A.17.2 [FIX, verified by test]** `check_commit` treated untracked files as a dirty tree. `fetch` writes
+`data/okx/*.json` into the checkout, so the run step would have refused with "working tree is dirty" after the
+download. Untracked files are now inputs, not dirt; a modified **tracked** file still blocks. A `.gitignore`
+covers `data/okx/` and `runs/`. The input files are pinned instead by SHA-256 in `meta.input_files`.
+
+**A.17.3 [WITHDRAWN 2026-12-05 00:12, no amendment]** The gap amendment is withdrawn. The diagnostic on the
+fetched candles found **zero gaps of any size in all 30 symbols** (candle file SHA-256 `2c0efe27...9c9d`, fetched
+2026-12-04), and the failed run's own fetch also reported 0 gaps. PREREG 18.9 therefore stands exactly as frozen:
+a gap beyond 2 bars still blocks the run. No rule was changed. The run still reports `data_quality` (symbols with
+gaps, total, worst and where) for information, and `tools/preflight.py` applies the pipeline's own blocking set to
+the fetched files before a dispatch is spent.
+
+**A.17.4 [DISCLOSED LIMIT]** With gaps, indicators are computed on **bars**, not clock hours: "EMA50" is 50
+candles, which after a hole spans more than 50 hours. The report must say so; nothing is resampled or filled.
+
+**A.17.5 [VERIFIED by test]** Ragged data is handled end to end: a symbol that lists mid-run, a symbol whose data
+ends early, and a symbol with a 40-hour hole all run through the pipeline without error, with the hole recorded
+and the late listing in the survivorship log.
+
+**A.17.6 [VERIFIED from code and by test, 2026-12-05 00:13]** No rule enforces a minimum bar count per
+walk-forward window. `data/integrity.check_candles` checks per-bar sanity and gaps only, never a count.
+`backtest/runner.run_walk_forward` skips a symbol for a period when the period holds no candle at or after its
+start, or the window is empty; it never refuses the run. A trade needs 6 prior candles with turnover to price
+slippage (17.7) and is skipped and counted otherwise. So a coin with a short history simply trades from the
+moment it has data: BTWUSDT (1,037 bars from 2026-10-22) has **no candles inside the run window at all** and
+therefore contributes zero trades and cannot affect any gate; it appears in the coverage table and in the
+survivorship log as `listed_after_history_start`. Tested end to end with an empty symbol, a symbol entirely
+after the window and a symbol entirely before it: the run completes.

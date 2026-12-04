@@ -1,2 +1,4 @@
+data/okx/
+runs/
 __pycache__/
 *.pyc

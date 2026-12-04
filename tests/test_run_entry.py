@@ -72,12 +72,16 @@ class TestGuards(unittest.TestCase):
                 E.ledger_guard(ledger, 2025)
 
     def test_dirty_tree_is_refused(self):
+        # untracked files are inputs (data/okx), not dirt: the tree is dirty only when a TRACKED file changed
         with tempfile.TemporaryDirectory() as d:
             subprocess.check_call(["git", "init", "-q"], cwd=d)
-            subprocess.check_call(["git", "-c", "user.email=a@b", "-c", "user.name=t", "commit", "--allow-empty", "-q", "-m", "x"], cwd=d)
+            with open(os.path.join(d, "code.py"), "w") as f:
+                f.write("x = 1\n")
+            subprocess.check_call(["git", "-C", d, "add", "code.py"], cwd=d)
+            subprocess.check_call(["git", "-c", "user.email=a@b", "-c", "user.name=t", "commit", "-q", "-m", "x"], cwd=d)
             head = subprocess.check_output(["git", "-C", d, "rev-parse", "HEAD"]).decode().strip()
-            with open(os.path.join(d, "dirty.txt"), "w") as f:
-                f.write("x")
+            with open(os.path.join(d, "code.py"), "a") as f:
+                f.write("y = 2\n")
             with self.assertRaises(E.GuardError):
                 E.check_commit(head, repo_dir=d)
 
