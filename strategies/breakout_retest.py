@@ -26,8 +26,9 @@ def atr(candles, period=ATR_PERIOD):
     return a
 
 class BreakoutRetestLong:
-    def __init__(self, require_regime="TREND_UP"):
+    def __init__(self, require_regime="TREND_UP", target_r=TARGET_R):
         self.require_regime = require_regime
+        self.target_r = float(target_r)
         self._used = set()   # breakout bar timestamps already traded
 
     def signal(self, candles, regime):
@@ -64,5 +65,5 @@ class BreakoutRetestLong:
             if risk <= 0:
                 continue
             self._used.add(bts)
-            return {"side": "long", "stop": stop, "targets": [entry_ref + TARGET_R * risk], "breakout_ts": bts, "level": level}
+            return {"side": "long", "stop": stop, "targets": [entry_ref + self.target_r * risk], "breakout_ts": bts, "level": level}
         return None

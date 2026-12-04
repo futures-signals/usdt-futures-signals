@@ -86,3 +86,8 @@ jobs:
         run: python3 -m unittest tests.test_integrity -v
         env:
           PYTHONPATH: .
+
+      - name: Risk tests
+        run: python3 -m unittest tests.test_risk -v
+        env:
+          PYTHONPATH: .
