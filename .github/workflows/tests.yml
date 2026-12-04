@@ -56,3 +56,18 @@ jobs:
         run: python3 -m unittest tests.test_runner -v
         env:
           PYTHONPATH: .
+
+      - name: Lookahead tests
+        run: python3 -m unittest tests.test_lookahead -v
+        env:
+          PYTHONPATH: .
+
+      - name: Universe lookahead tests
+        run: python3 -m unittest tests.test_universe_lookahead -v
+        env:
+          PYTHONPATH: .
+
+      - name: DSR crosscheck tests
+        run: python3 -m unittest tests.test_dsr_crosscheck -v
+        env:
+          PYTHONPATH: .

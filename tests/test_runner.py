@@ -63,13 +63,13 @@ class TestRunner(unittest.TestCase):
             self.assertEqual(ts, DAY0 + i * HOUR_MS)
 
     def test_stop_first_when_stop_and_target_same_candle(self):
-        candles = _candles(10, base=100.0)
-        candles[2] = [str(DAY0 + 2 * HOUR_MS), "100", "200", "0", "100", "10", "1000", "100000", "1"]
+        candles = _candles(14, base=100.0)
+        candles[8] = [str(DAY0 + 8 * HOUR_MS), "100.8", "200", "0", "100.8", "10", "1000", "100000", "1"]
 
         class S:
             def signal(self, candles_up_to_t, regime):
-                if len(candles_up_to_t) == 1:
-                    return {"side": "long", "entry_ts": DAY0 + HOUR_MS, "stop": 99.0, "targets": [101.0]}
+                if len(candles_up_to_t) == 8:
+                    return {"side": "long", "entry_ts": DAY0 + 8 * HOUR_MS, "stop": 99.0, "targets": [101.0]}
                 return None
 
         trades = run_backtest(candles, S(), max_holding_hours=24, slippage_multiplier=0.0)
@@ -78,26 +78,26 @@ class TestRunner(unittest.TestCase):
         self.assertAlmostEqual(trades[0]["exit_price"], 99.0)
 
     def test_entry_at_next_candle_open(self):
-        candles = _candles(10, base=100.0)
+        candles = _candles(14, base=100.0)
 
         class S:
             def signal(self, candles_up_to_t, regime):
-                if len(candles_up_to_t) == 1:
-                    return {"side": "long", "entry_ts": DAY0 + HOUR_MS, "stop": 90.0, "targets": [110.0]}
+                if len(candles_up_to_t) == 8:
+                    return {"side": "long", "entry_ts": DAY0 + 8 * HOUR_MS, "stop": 90.0, "targets": [110.0]}
                 return None
 
         trades = run_backtest(candles, S(), max_holding_hours=1, slippage_multiplier=0.0)
         self.assertEqual(len(trades), 1)
-        self.assertEqual(trades[0]["entry_ts"], DAY0 + HOUR_MS)
-        self.assertAlmostEqual(trades[0]["entry_price"], 100.1, places=6)
+        self.assertEqual(trades[0]["entry_ts"], DAY0 + 8 * HOUR_MS)
+        self.assertAlmostEqual(trades[0]["entry_price"], 100.8, places=6)
 
     def test_fees_and_funding_reduce_net(self):
-        candles = _candles(10, base=100.0)
+        candles = _candles(14, base=100.0)
 
         class S:
             def signal(self, candles_up_to_t, regime):
-                if len(candles_up_to_t) == 1:
-                    return {"side": "long", "entry_ts": DAY0 + HOUR_MS, "stop": 90.0, "targets": [110.0]}
+                if len(candles_up_to_t) == 8:
+                    return {"side": "long", "entry_ts": DAY0 + 8 * HOUR_MS, "stop": 90.0, "targets": [110.0]}
                 return None
 
         trades = run_backtest(candles, S(), max_holding_hours=1, slippage_multiplier=0.0, assumed_rate_per_8h=0.0)

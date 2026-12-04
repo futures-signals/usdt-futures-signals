@@ -125,14 +125,23 @@ def _half_spread_for_turnover(turnover_usd, bound="base"):
             return values[idx - 1] if False else [base, low, high][idx - 1]
     return HALF_SPREAD_TIERS[-1][idx]
 
-def _slippage_rate(candle, trade_size_usd, slippage_multiplier=1.0, lam=BASE_SLIPPAGE_LAMBDA, spread_bound="base"):
+LIQ_WINDOW = 24
+MIN_LIQ_HISTORY = 6
+
+def _prior_median_turnover(prior):
+    q = [_candle_quote(c) for c in prior[-LIQ_WINDOW:] if _candle_quote(c) > 0]
+    if len(q) < MIN_LIQ_HISTORY:
+        return None
+    return float(statistics.median(q))
+
+def _slippage_rate(candle, trade_size_usd, slippage_multiplier=1.0, lam=BASE_SLIPPAGE_LAMBDA, spread_bound="base", liq_turnover=None, reject_over_cap=False):
     if candle is None:
         raise ValueError("candle is required")
     if float(trade_size_usd) < 0:
         raise ValueError("trade_size_usd must be >= 0")
     if float(slippage_multiplier) < 0:
         raise ValueError("slippage_multiplier must be >= 0")
-    turnover = _candle_quote(candle)
+    turnover = _candle_quote(candle) if liq_turnover is None else float(liq_turnover)
     if turnover <= 0:
         half_spread = HALF_SPREAD_TIERS[-1][{"base": 1, "low": 2, "high": 3}[spread_bound]]
         impact = float(lam)
@@ -141,6 +150,8 @@ def _slippage_rate(candle, trade_size_usd, slippage_multiplier=1.0, lam=BASE_SLI
         impact = float(lam) * (float(trade_size_usd) / turnover)
     total = (half_spread + impact) * float(slippage_multiplier)
     if total > MAX_SLIPPAGE_RATE_PER_SIDE:
+        if reject_over_cap:
+            return None
         total = MAX_SLIPPAGE_RATE_PER_SIDE
     if total < 0:
         total = 0.0
@@ -160,7 +171,13 @@ def run_backtest(
     settlements=None,
     coverage_start_ts=None,
     coverage_end_ts=None,
+    stats=None,
 ):
+    if stats is None:
+        stats = {}
+    for k in ('rejected_slippage_cap', 'rejected_no_liquidity_history', 'skipped_busy'):
+        stats.setdefault(k, 0)
+    busy_until_idx = -1
     if start_ts is None:
         start_ts = _candle_ts(candles[0]) if candles else 0
     if end_ts is None:
@@ -175,7 +192,11 @@ def run_backtest(
             continue
         visible = _closed_candles_up_to(sorted_candles, t + HOUR_MS)
         visible = [c for c in visible if _candle_ts(c) <= t]
-        sig = strategy.signal(visible, regime)
+        if idx <= busy_until_idx - 1:
+            stats['skipped_busy'] += 1
+            continue
+        reg_t = regime(visible) if callable(regime) else regime
+        sig = strategy.signal(visible, reg_t)
         if sig is None:
             continue
         side = str(sig.get("side", "")).strip().lower()
@@ -194,7 +215,14 @@ def run_backtest(
         entry_price_raw = _candle_open(entry_candle)
         if entry_price_raw <= 0:
             continue
-        entry_slip = _slippage_rate(entry_candle, trade_size_usd, slippage_multiplier)
+        liq = _prior_median_turnover(sorted_candles[:idx + 1])
+        if liq is None:
+            stats['rejected_no_liquidity_history'] += 1
+            continue
+        entry_slip = _slippage_rate(entry_candle, trade_size_usd, slippage_multiplier, liq_turnover=liq, reject_over_cap=True)
+        if entry_slip is None:
+            stats['rejected_slippage_cap'] += 1
+            continue
         if side == "long":
             entry_price = entry_price_raw * (1.0 + entry_slip)
         else:
@@ -245,15 +273,19 @@ def run_backtest(
                 break
         if exit_price is None or exit_ts is None:
             continue
-        exit_candle = None
-        for c in sorted_candles:
-            if _candle_ts(c) == exit_ts:
-                exit_candle = c
+        exit_k = None
+        for k in range(idx + 1, max_idx + 1):
+            if _candle_ts(sorted_candles[k]) == exit_ts:
+                exit_k = k
                 break
-        if exit_candle is None:
-            exit_candle = entry_candle
-        exit_slip = _slippage_rate(exit_candle, trade_size_usd, slippage_multiplier)
-        if exit_reason in ("stop", "stop_first", "target"):
+        if exit_k is None:
+            exit_k = idx + 1
+        busy_until_idx = exit_k + 1
+        liq_x = _prior_median_turnover(sorted_candles[:exit_k])
+        if liq_x is None:
+            liq_x = liq
+        exit_slip = _slippage_rate(sorted_candles[exit_k], trade_size_usd, slippage_multiplier, liq_turnover=liq_x)
+        if exit_reason == "target":
             exec_exit = float(exit_price)
         else:
             if side == "long":
@@ -365,7 +397,7 @@ def _sharpe_per_trade(returns):
     if len(returns) < 2:
         return 0.0
     mean = statistics.mean(returns)
-    stdev = statistics.pstdev(returns)
+    stdev = statistics.stdev(returns)  # sample stdev (n-1), conservative
     if stdev == 0:
         return 0.0
     return mean / stdev
