@@ -14,8 +14,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Run schedule and delisted probe
-        run: python3 probe/probe_funding_delisted.py | tee probe-results.txt
+      - name: Run delisted state probe
+        run: python3 probe/probe_delisted_state.py | tee probe-results.txt
 
       - name: Commit results
         run: |
