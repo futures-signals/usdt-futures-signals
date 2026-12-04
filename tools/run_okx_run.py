@@ -251,8 +251,10 @@ def cmd_fetch(args):
         report.append({"symbol": sym, "candles": len(res["candles"]), "gaps": len(res["gaps"]), "complete": res["complete"]})
         print("%-12s candles=%5d gaps=%d complete=%s" % (sym, len(res["candles"]), len(res["gaps"]), res["complete"]))
     instruments = okx_client.get_instruments("SWAP")
+    if isinstance(instruments, dict):          # get_instruments returns the data list itself; tolerate either shape
+        instruments = instruments.get("data", [])
     tick = {}
-    for item in instruments.get("data", []):
+    for item in instruments:
         try:
             sym = okx_client.from_okx_symbol(item["instId"])
         except ValueError:

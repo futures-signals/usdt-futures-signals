@@ -3,6 +3,29 @@
 Every entry states what changed, why, what proves it, and whether it can affect a result.
 No real-data run exists at any of these entries, so no trial is added to N by any of them.
 
+## 2026-12-05 00:08 EET — fetch crashed building the tick-size map (fixed, now tested)
+
+**Why.** Run 47424564628 on commit `e4da8a1` downloaded all 30 symbols — every one complete, 0 gaps — and then
+died after the last one, in `tools/run_okx_run.py` line 255: `for item in instruments.get("data", []):`,
+`AttributeError: 'list' object has no attribute 'get'`. `data/okx_client.get_instruments()` already returns the
+data list itself (`return data.get("data", [])`), so the caller was wrong. Not a data problem and not an OKX
+problem: the download had finished before the crash.
+
+**Changed**
+
+| file | change |
+|---|---|
+| `tools/run_okx_run.py` | the tick-size loop takes the list directly and unwraps only if a dict comes back. |
+| `tests/test_run_entry.py` | **two new tests.** `test_fetch_accepts_the_real_get_instruments_shape` stubs `get_instruments` with the shape it really returns, a list — the earlier hand test stubbed `{"data": [...]}`, which agreed with the bug and hid it. `test_cmd_run_reads_what_cmd_fetch_wrote` runs `cmd_fetch` with stubs, then feeds the exact files it wrote into `cmd_run` and checks `results.json`, `summary.md`, `survivorship.json`, `trial_log.json` and the ledger entry. |
+
+**Proof.** `tests/test_run_entry.py`: 14 tests pass, including the two new ones. The fetch-to-run handoff is now a
+test, not an inspection.
+
+**Effect on the frozen document.** None. No addendum change: the failure was code, after the data was fetched,
+and no evaluation ran.
+
+**Not done.** No run result exists. The run is dispatched again on the commit that carries this fix.
+
 ## 2026-12-04 22:50 EET — assumed-funding stress runs wired, run entry point and ledger
 
 **Why.** The owner approved the real-data run and asked for the 1x/3x funding stress runs to be wired first
