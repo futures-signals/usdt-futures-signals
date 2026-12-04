@@ -1,0 +1,122 @@
+TURNOVER PROBE AT 2026-12-04 11:28 UTC
+
+tickers HTTP:200 code:0 rows:562
+USDT swaps returned: 547
+
+picked: BTC-USDT-SWAP, ETH-USDT-SWAP, UNI-USDT-SWAP, AKE-USDT-SWAP, GRAM-USDT-SWAP
+
+========== BTC-USDT-SWAP
+instrument HTTP:200 ctVal:0.01 ctValCcy:BTC ctMult:1 lotSz:0.01 tickSz:0.1
+ticker last:51070 vol24h:49652918.73 volCcy24h:496529.1873
+candles HTTP:200 rows:30
+newest candle ts:2026-12-04 11:00 confirm:0  oldest ts:2026-12-03 06:00
+
+sum over last 24 COMPLETE hourly candles:
+  contracts:50049810.64  volCcy(base):500498.1064  volCcyQuote(USDT):26193239295.77283
+sum over last 24 complete + current partial candle:
+  contracts:50444128.3  volCcy(base):504441.283  volCcyQuote(USDT):26395096484.13622
+
+candidate formulas vs ticker:
+  A volCcy24h * last          = 25357745595.41   (ticker volCcy24h=496529.1873)
+  B vol24h * ctVal * last     = 25357745595.41   (ticker vol24h=49652918.7300, ctVal=0.01)
+  C sum(volCcyQuote) 24h      = 26193239295.77
+  D sum(volCcy) * last 24h    = 25560438293.85
+  E sum(vol) * ctVal * last   = 25560438293.85
+  C' sum(volCcyQuote) 24h+partial = 26395096484.14
+  D' sum(volCcy)*last 24h+partial = 25761816322.81
+  E' sum(vol)*ctVal*last 24h+partial = 25761816322.81
+
+ratios (candidate / A):  B/A=1.0000  C/A=1.0329  D/A=1.0080  E/A=1.0080  C'/A=1.0409  D'/A=1.0159  E'/A=1.0159
+
+========== ETH-USDT-SWAP
+instrument HTTP:200 ctVal:0.1 ctValCcy:ETH ctMult:1 lotSz:0.01 tickSz:0.01
+ticker last:1565 vol24h:73972802.35 volCcy24h:7397280.235
+candles HTTP:200 rows:30
+newest candle ts:2026-12-04 11:00 confirm:0  oldest ts:2026-12-03 06:00
+
+sum over last 24 COMPLETE hourly candles:
+  contracts:74575170.41  volCcy(base):7457517.041  volCcyQuote(USDT):11711785005.31853
+sum over last 24 complete + current partial candle:
+  contracts:75217031.38  volCcy(base):7521703.138  volCcyQuote(USDT):11812364452.89519
+
+candidate formulas vs ticker:
+  A volCcy24h * last          = 11576743567.77   (ticker volCcy24h=7397280.2350)
+  B vol24h * ctVal * last     = 11576743567.77   (ticker vol24h=73972802.3500, ctVal=0.1)
+  C sum(volCcyQuote) 24h      = 11711785005.32
+  D sum(volCcy) * last 24h    = 11671014169.17
+  E sum(vol) * ctVal * last   = 11671014169.17
+  C' sum(volCcyQuote) 24h+partial = 11812364452.90
+  D' sum(volCcy)*last 24h+partial = 11771465410.97
+  E' sum(vol)*ctVal*last 24h+partial = 11771465410.97
+
+ratios (candidate / A):  B/A=1.0000  C/A=1.0117  D/A=1.0081  E/A=1.0081  C'/A=1.0204  D'/A=1.0168  E'/A=1.0168
+
+========== UNI-USDT-SWAP
+instrument HTTP:200 ctVal:1 ctValCcy:UNI ctMult:1 lotSz:1 tickSz:0.001
+ticker last:4.232 vol24h:27198284 volCcy24h:27198284
+candles HTTP:200 rows:30
+newest candle ts:2026-12-04 11:00 confirm:0  oldest ts:2026-12-03 06:00
+
+sum over last 24 COMPLETE hourly candles:
+  contracts:27264829.0  volCcy(base):27264829.0  volCcyQuote(USDT):121032509.503
+sum over last 24 complete + current partial candle:
+  contracts:27460635.0  volCcy(base):27460635.0  volCcyQuote(USDT):121864129.516
+
+candidate formulas vs ticker:
+  A volCcy24h * last          = 115103137.89   (ticker volCcy24h=27198284.0000)
+  B vol24h * ctVal * last     = 115103137.89   (ticker vol24h=27198284.0000, ctVal=1.0)
+  C sum(volCcyQuote) 24h      = 121032509.50
+  D sum(volCcy) * last 24h    = 115384756.33
+  E sum(vol) * ctVal * last   = 115384756.33
+  C' sum(volCcyQuote) 24h+partial = 121864129.52
+  D' sum(volCcy)*last 24h+partial = 116213407.32
+  E' sum(vol)*ctVal*last 24h+partial = 116213407.32
+
+ratios (candidate / A):  B/A=1.0000  C/A=1.0515  D/A=1.0024  E/A=1.0024  C'/A=1.0587  D'/A=1.0096  E'/A=1.0096
+
+========== AKE-USDT-SWAP
+instrument HTTP:200 ctVal:100 ctValCcy:AKE ctMult:1 lotSz:1 tickSz:0.0000001
+ticker last:0.0005982 vol24h:428223870 volCcy24h:42822387000
+candles HTTP:200 rows:30
+newest candle ts:2026-12-04 11:00 confirm:0  oldest ts:2026-12-03 06:00
+
+sum over last 24 COMPLETE hourly candles:
+  contracts:442360080.0  volCcy(base):44236008000.0  volCcyQuote(USDT):32304315.78884
+sum over last 24 complete + current partial candle:
+  contracts:449485080.0  volCcy(base):44948508000.0  volCcyQuote(USDT):32730052.06789
+
+candidate formulas vs ticker:
+  A volCcy24h * last          = 25616351.90   (ticker volCcy24h=42822387000.0000)
+  B vol24h * ctVal * last     = 25616351.90   (ticker vol24h=428223870.0000, ctVal=100.0)
+  C sum(volCcyQuote) 24h      = 32304315.79
+  D sum(volCcy) * last 24h    = 26461979.99
+  E sum(vol) * ctVal * last   = 26461979.99
+  C' sum(volCcyQuote) 24h+partial = 32730052.07
+  D' sum(volCcy)*last 24h+partial = 26888197.49
+  E' sum(vol)*ctVal*last 24h+partial = 26888197.49
+
+ratios (candidate / A):  B/A=1.0000  C/A=1.2611  D/A=1.0330  E/A=1.0330  C'/A=1.2777  D'/A=1.0496  E'/A=1.0496
+
+========== GRAM-USDT-SWAP
+instrument HTTP:200 ctVal:1 ctValCcy:GRAM ctMult:1 lotSz:1 tickSz:0.0001
+ticker last:0.8391 vol24h:11396081 volCcy24h:11396081
+candles HTTP:200 rows:30
+newest candle ts:2026-12-04 11:00 confirm:0  oldest ts:2026-12-03 06:00
+
+sum over last 24 COMPLETE hourly candles:
+  contracts:11237145.0  volCcy(base):11237145.0  volCcyQuote(USDT):9647648.4155
+sum over last 24 complete + current partial candle:
+  contracts:11575297.0  volCcy(base):11575297.0  volCcyQuote(USDT):9929018.4176
+
+candidate formulas vs ticker:
+  A volCcy24h * last          = 9562451.57   (ticker volCcy24h=11396081.0000)
+  B vol24h * ctVal * last     = 9562451.57   (ticker vol24h=11396081.0000, ctVal=1.0)
+  C sum(volCcyQuote) 24h      = 9647648.42
+  D sum(volCcy) * last 24h    = 9429088.37
+  E sum(vol) * ctVal * last   = 9429088.37
+  C' sum(volCcyQuote) 24h+partial = 9929018.42
+  D' sum(volCcy)*last 24h+partial = 9712831.71
+  E' sum(vol)*ctVal*last 24h+partial = 9712831.71
+
+ratios (candidate / A):  B/A=1.0000  C/A=1.0089  D/A=0.9861  E/A=0.9861  C'/A=1.0383  D'/A=1.0157  E'/A=1.0157
+
