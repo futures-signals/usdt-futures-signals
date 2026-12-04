@@ -1,0 +1,29 @@
+{
+  "app": "إشارة",
+  "schema": 1,
+  "mode": "demo",
+  "engine_version": "prereg-v1.5-code",
+  "generated_at": "2026-12-04T20:00:00Z",
+  "gates_passed": false,
+  "live_enabled": false,
+  "notice": "نسخة تجريبية: لا يوجد أي تشغيل على بيانات حقيقية بعد",
+  "paper": {
+    "active": false,
+    "trades": 0,
+    "weeks": 0,
+    "label": "لم يبدأ"
+  },
+  "proof": {
+    "backtest_run": false,
+    "label": "لم تُشغّل بعد",
+    "gates": [
+      { "key": "n_trades", "name": "عدد الصفقات", "value": "—", "status": "not_run" },
+      { "key": "sharpe", "name": "شارب لكل صفقة", "value": "—", "status": "not_run" },
+      { "key": "dsr", "name": "شارب معدّل (DSR)", "value": "—", "status": "not_run" },
+      { "key": "bootstrap", "name": "اختبار إعادة المعاينة", "value": "—", "status": "not_run" },
+      { "key": "random", "name": "مقارنة بالإشارات العشوائية", "value": "—", "status": "not_run" },
+      { "key": "drawdown", "name": "أقصى تراجع", "value": "—", "status": "not_run" },
+      { "key": "judgment", "name": "الربح في سنة الحكم 2025", "value": "—", "status": "not_run" }
+    ]
+  }
+}

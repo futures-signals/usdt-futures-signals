@@ -136,3 +136,16 @@ jobs:
         run: python3 -m unittest tests.test_runner_speed_equivalence -v
         env:
           PYTHONPATH: .
+
+      - name: Random-signal gate tests
+        run: python3 -m unittest tests.test_random_gate -v
+        env:
+          PYTHONPATH: .
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: App lock tests
+        run: node --test app/tests/gate.test.mjs

@@ -1,0 +1,57 @@
+# DRAFT - NOT TESTED, NEVER RUN.
+# This workflow has not been executed: there is no Android SDK or Gradle in the workspace where it was
+# written, and no run has happened on GitHub Actions. Do not treat it as working. Its first job is to be
+# tried on a throwaway branch and fixed from the actual error output.
+#
+# Target location in the repo: .github/workflows/android-demo-apk.yml
+# It is kept here, inert, so it cannot fire by accident: `workflow_dispatch` only, no push trigger.
+#
+# What it is meant to do: wrap app/web into an installable debug APK with Capacitor, so the owner only
+# downloads a file. Debug build on purpose: no keystore, no signing secret, nothing to leak. A signed
+# release build is a separate decision.
+name: android-demo-apk
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Capacitor
+        working-directory: app
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+
+      - name: Create the Android project
+        working-directory: app
+        run: |
+          npx cap init "إشارة" com.futuressignals.esharah --web-dir=web
+          npx cap add android
+          npx cap sync android
+
+      - name: Build debug APK
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esharah-demo-debug-apk
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

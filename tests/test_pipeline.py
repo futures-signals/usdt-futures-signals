@@ -39,7 +39,7 @@ class T(unittest.TestCase):
     def test_end_to_end_synthetic(self):
         with tempfile.TemporaryDirectory() as t:
             log = os.path.join(t, "log.json")
-            out = run_pipeline(data(), TICK, log, periods=PER, allow_real_run=True, bootstrap_iter=200, n_prior_trials=2, warmup_hours=100, require_regime=None)   # None: wiring test only, the regime gate is covered elsewhere
+            out = run_pipeline(data(), TICK, log, periods=PER, allow_real_run=True, bootstrap_iter=200, n_prior_trials=2, warmup_hours=100, require_regime=None, random_draws=20)   # None: wiring test only, the regime gate is covered elsewhere
             with open(log) as f:
                 entries = json.load(f)
             self.assertEqual(len(entries), 3)                         # one logged trial per target R
@@ -47,7 +47,10 @@ class T(unittest.TestCase):
             self.assertEqual(set(out["targets"]), {1.5, 2.0, 3.0})
             for r, v in out["targets"].items():
                 self.assertIn(v["evaluation"]["verdict"], ("PASS", "FAIL"))
-                self.assertEqual(v["evaluation"]["gates"]["random_signal"]["passed"], False)   # not wired: must fail honestly
+                # PREREG 10.4 gate is wired: it reports a real p-value from the matched null, pass or fail
+                self.assertIsNotNone(v["evaluation"]["gates"]["random_signal"]["value"])
+                self.assertIn("p_value", v["random_test"])
+                self.assertEqual(v["random_test"]["n_real_trades"], v["evaluation"]["n_trades"])
                 self.assertEqual(len(v["blocks"]), 6)
             self.assertIn("R1.5", out["correlation"])
             self.assertTrue(out["wording"].startswith(("passed", "did not")))

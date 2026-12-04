@@ -195,4 +195,10 @@ class TestRandomAndWindowDD(unittest.TestCase):
         dd = evaluate(tr)["gate_results"]["max_drawdown"]["value"] if "gate_results" in evaluate(tr) else evaluate(tr)["gates"]["max_drawdown"]["value"]
         self.assertAlmostEqual(dd, 1 - 0.9 ** 3, places=9)
 
+
+class TestRegimeTag(unittest.TestCase):
+    def test_trades_carry_regime(self):
+        tr = run_backtest(mk(200), S(), regime=lambda v: "TREND_UP", max_holding_hours=2)
+        self.assertTrue(tr); self.assertTrue(all(t["regime"] == "TREND_UP" for t in tr))
+
 if __name__ == "__main__": unittest.main()

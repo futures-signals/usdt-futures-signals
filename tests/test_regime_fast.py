@@ -33,4 +33,32 @@ class T(unittest.TestCase):
         print("long-history agreement %.4f over %d cells; windowed %.1fs fast %.1fs" % (same / n, n, ta, tb))
         self.assertGreater(same / n, 0.97)
         self.assertLess(tb, ta)
+class V(unittest.TestCase):
+    def test_v2_matches_patched_classifier(self):
+        from regime import classifier as C
+        d = {"BTCUSDT": series(420, 1, drift=0.002)}
+        for j in range(4): d["C%dUSDT" % j] = series(420, 2 + j, drift=0.002)
+        times = [t * H for t in range(255, 415, 2)]
+        old = dict(C.CONFIG)
+        try:
+            C.CONFIG["EMA_SLOPE_TREND"] = 0.10; C.CONFIG["BREADTH_EXTREME_HIGH"] = 1e9
+            a = compute_regime_table(d, times)
+        finally:
+            C.CONFIG.clear(); C.CONFIG.update(old)
+        b = compute_regime_table_fast(d, times, variant={"EMA_SLOPE_TREND": 0.10, "BREADTH_EXTREME_HIGH": None})
+        self.assertEqual(a, b)
+        v = {x for s in b.values() for x in s.values()}
+        self.assertTrue(v & {"TREND_UP", "TREND_DOWN"}, v)
+        base = compute_regime_table_fast(d, times)
+        self.assertNotEqual(base, b)
+    def test_min_universe_makes_breadth_unknown_and_future_invariant(self):
+        d = data(420, k=4); times = [t * H for t in range(255, 415, 2)]
+        m = compute_regime_table_fast(d, times, variant={"MIN_BREADTH_UNIVERSE": 15})
+        # only 5 coins -> breadth never known -> never TREND (RANGE or NO_TRADE only)
+        self.assertFalse({x for s in m.values() for x in s.values()} & {"TREND_UP", "TREND_DOWN"})
+        full = compute_regime_table_fast(d, times, variant="v2_inputs_based")
+        tr = compute_regime_table_fast({k: v[:330] for k, v in d.items()}, [t for t in times if t <= 330 * H], variant="v2_inputs_based")
+        for s in d:
+            for t in times:
+                if t <= 330 * H: self.assertEqual(full[s].get(t), tr[s].get(t))
 if __name__ == "__main__": unittest.main()

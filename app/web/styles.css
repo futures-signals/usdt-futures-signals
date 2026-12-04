@@ -1,0 +1,241 @@
+:root {
+  --bg: #0a1020;
+  --panel: #131b2d;
+  --panel-2: #182238;
+  --line: #24314c;
+  --text: #e9eefb;
+  --muted: #94a5c4;
+  --green: #2fd07a;
+  --red: #ff6b6b;
+  --amber: #f2b23c;
+  --blue: #5b9dff;
+  --radius: 16px;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Segoe UI", Tahoma, "Noto Kufi Arabic", "Noto Naskh Arabic", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+body { padding-bottom: 78px; }
+
+header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 12px;
+  background: linear-gradient(180deg, #0c1426 0%, #0a1020 100%);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand { display: flex; align-items: center; gap: 10px; }
+
+.logo {
+  width: 34px; height: 34px; border-radius: 10px;
+  display: grid; place-items: center;
+  background: linear-gradient(135deg, #1f3a6b, #2b6cff);
+  font-weight: 700; font-size: 17px;
+}
+
+h1 { font-size: 19px; margin: 0; font-weight: 700; letter-spacing: 0; }
+
+.mode-pill {
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.refresh {
+  appearance: none;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 8px 13px;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.refresh:active { transform: scale(0.97); }
+
+.banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 14px 4px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.banner .tag {
+  flex-shrink: 0;
+  margin-top: 1px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(0,0,0,0.28);
+  white-space: nowrap;
+}
+.banner.demo { background: #3a2a0d; color: #ffd479; border: 1px solid #6b4c11; }
+.banner.paper { background: #10253f; color: #9dc4ff; border: 1px solid #23456f; }
+.banner.live { background: #0e2f21; color: #7ff0b2; border: 1px solid #1c5c40; }
+.banner.locked { background: #2a1a1a; color: #ffb3b3; border: 1px solid #5c2727; }
+.banner.unknown { background: #241f2e; color: #cbb8ff; border: 1px solid #463a5c; }
+
+.meta {
+  margin: 2px 16px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+main { padding: 6px 14px 18px; }
+
+section[hidden] { display: none !important; }
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+  margin: 12px 0;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sym { font-size: 17px; font-weight: 700; letter-spacing: 0.3px; }
+.sym small { font-size: 12px; color: var(--muted); font-weight: 500; margin-right: 7px; }
+
+.side {
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.side.long { color: #8bffc0; background: rgba(47,208,122,0.13); border: 1px solid rgba(47,208,122,0.35); }
+.side.short { color: #ffb0b0; background: rgba(255,107,107,0.13); border: 1px solid rgba(255,107,107,0.35); }
+
+.demo-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffd479;
+  background: rgba(242,178,60,0.12);
+  border: 1px solid rgba(242,178,60,0.4);
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.cell {
+  background: var(--panel-2);
+  border-radius: 11px;
+  padding: 8px 10px;
+}
+.cell .k { display: block; color: var(--muted); font-size: 11.5px; margin-bottom: 2px; }
+.cell .v { font-size: 14.5px; font-weight: 700; font-variant-numeric: tabular-nums; display: inline-block; direction: ltr; unicode-bidi: isolate; }
+.cell.stop .v { color: #ff9b9b; }
+.cell.t1 .v, .cell.t2 .v { color: #8bffc0; }
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+  margin-top: 10px;
+}
+
+.regime {
+  display: inline-block;
+  font-size: 11.5px;
+  color: #b8c8ea;
+  background: #1c2740;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 1px 8px;
+}
+
+.empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 34px 10px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  margin: 14px 0;
+}
+
+h2 { font-size: 16px; margin: 14px 2px 6px; }
+p.lead { color: var(--muted); font-size: 13.5px; margin: 6px 2px 0; }
+
+table.gates { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.gates th, table.gates td { padding: 9px 6px; border-bottom: 1px solid var(--line); text-align: start; }
+table.gates th { color: var(--muted); font-weight: 600; font-size: 12px; }
+table.gates td.v { font-variant-numeric: tabular-nums; text-align: end; }
+.badge-notrun { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+
+footer.note {
+  margin: 18px 4px 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-align: center;
+}
+
+nav.tabs {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: #0c1426;
+  border-top: 1px solid var(--line);
+  padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+}
+
+nav.tabs button {
+  appearance: none;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12px;
+  padding: 7px 2px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+nav.tabs button .ico { display: block; font-size: 17px; line-height: 1.1; margin-bottom: 2px; }
+nav.tabs button[aria-selected="true"] { color: var(--text); background: #16203a; }
+
+.stale { color: var(--amber); }
+
+/* Latin numbers and dates stay left-to-right inside Arabic text */
+.ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }

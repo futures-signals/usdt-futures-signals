@@ -174,6 +174,142 @@ def _slippage_rate(candle, trade_size_usd, slippage_multiplier=1.0, lam=BASE_SLI
         total = 0.0
     return total
 
+def _window(candles, start_ts, end_ts, warmup_hours=0):
+    """Confirmed candles in [start_ts - warmup_hours, end_ts), in time order. The single place this rule lives."""
+    ordered = sorted([c for c in candles if _is_confirmed(c)], key=_candle_ts)
+    lo = int(start_ts) - int(warmup_hours) * HOUR_MS
+    return [c for c in ordered if lo <= _candle_ts(c) < int(end_ts)]
+
+def entry_fill(sorted_candles, idx, side, trade_size_usd=1000.0, slippage_multiplier=2.0, tick_size=None):
+    """Entry at the open of the bar after the signal bar, with the project's slippage model and its rejections.
+    Returns {"ok": True, "entry_price", "entry_slip", "liq"} or {"ok": False, "reason": <stats key or None>}.
+    Shared by the real arm (run_backtest) and the random arm (backtest/random_gate.py)."""
+    if idx + 1 >= len(sorted_candles):
+        return {"ok": False, "reason": None}
+    entry_candle = sorted_candles[idx + 1]
+    raw = _candle_open(entry_candle)
+    if raw <= 0:
+        return {"ok": False, "reason": None}
+    liq = _prior_median_turnover(sorted_candles[:idx + 1])
+    if liq is None:
+        return {"ok": False, "reason": "rejected_no_liquidity_history"}
+    floor = tick_floor_rate(tick_size, _candle_close(sorted_candles[idx]))
+    slip = _slippage_rate(entry_candle, trade_size_usd, slippage_multiplier, liq_turnover=liq, reject_over_cap=True, tick_floor=floor)
+    if slip is None:
+        return {"ok": False, "reason": "rejected_slippage_cap"}
+    price = raw * (1.0 + slip) if side == "long" else raw * (1.0 - slip)
+    return {"ok": True, "entry_price": price, "entry_slip": slip, "liq": liq}
+
+def simulate_exit(sorted_candles, idx, side, entry_price, stop, target, max_holding_hours=24):
+    """Exit scan from the bar after the signal bar. Stop before target when one bar touches both."""
+    if side == "long" and not (stop < entry_price < target):
+        return {"ok": False, "reason": None}
+    if side == "short" and not (target < entry_price < stop):
+        return {"ok": False, "reason": None}
+    exit_price = None
+    exit_ts = None
+    gap_fill = False
+    exit_reason = "max_holding"
+    max_idx = min(len(sorted_candles) - 1, idx + 1 + int(max_holding_hours))
+    for j in range(idx + 1, max_idx + 1):
+        c = sorted_candles[j]
+        high = _candle_high(c)
+        low = _candle_low(c)
+        hit_stop = (low <= stop) if side == "long" else (high >= stop)
+        hit_target = (high >= target) if side == "long" else (low <= target)
+        if hit_stop:
+            # A stop is a market order once triggered. If the bar OPENS beyond the stop (gap), the fill is at the open, not at the stop price.
+            o_j = _candle_open(c)
+            fill = stop
+            if side == "long" and o_j < stop:
+                fill = o_j
+                gap_fill = True
+            if side == "short" and o_j > stop:
+                fill = o_j
+                gap_fill = True
+            exit_price = fill
+            exit_ts = _candle_ts(c)
+            exit_reason = "stop_first" if hit_target else "stop"
+            break
+        if hit_target:
+            exit_price = target
+            exit_ts = _candle_ts(c)
+            exit_reason = "target"
+            break
+        if j == max_idx:
+            exit_price = _candle_close(c)
+            exit_ts = _candle_ts(c)
+            exit_reason = "max_holding"
+            break
+    if exit_price is None or exit_ts is None:
+        return {"ok": False, "reason": None}
+    exit_k = None
+    for k in range(idx + 1, max_idx + 1):
+        if _candle_ts(sorted_candles[k]) == exit_ts:
+            exit_k = k
+            break
+    if exit_k is None:
+        exit_k = idx + 1
+    return {"ok": True, "exit_price": float(exit_price), "exit_ts": exit_ts, "exit_reason": exit_reason,
+            "gap_fill": gap_fill, "exit_k": exit_k}
+
+def exit_fill(sorted_candles, exit_k, side, exit_price, exit_reason, trade_size_usd=1000.0,
+              slippage_multiplier=2.0, tick_size=None, liq=None):
+    """Execution price at exit: a target is a limit fill at the exact price, every other exit pays slippage."""
+    liq_x = _prior_median_turnover(sorted_candles[:exit_k])
+    if liq_x is None:
+        liq_x = liq
+    prev_close = _candle_close(sorted_candles[exit_k - 1]) if exit_k > 0 else None
+    slip = _slippage_rate(sorted_candles[exit_k], trade_size_usd, slippage_multiplier, liq_turnover=liq_x,
+                          tick_floor=tick_floor_rate(tick_size, prev_close))
+    if exit_reason == "target":
+        return float(exit_price)
+    if side == "long":
+        return float(exit_price) * (1.0 - slip)
+    return float(exit_price) * (1.0 + slip)
+
+def trade_record(side, entry_ts, entry_price, stop, target, exit_info, exec_exit, funding_auto,
+                 settlements, assumed_rate_per_8h, funding_interval_hours, coverage_start_ts, coverage_end_ts):
+    """One trade row with its costs. Shared by the real and the random arm so both are costed identically."""
+    exit_ts = exit_info["exit_ts"]
+    if side == "long":
+        gross = (exec_exit - entry_price) / entry_price
+    else:
+        gross = (entry_price - exec_exit) / entry_price
+    fees = 2.0 * FEE_RATE
+    funding_result = funding_auto(
+        side,
+        entry_ts,
+        exit_ts + HOUR_MS,
+        settlements if settlements is not None else [],
+        assumed_rate_per_8h,
+        interval_hours=funding_interval_hours,
+        coverage_start_ts=coverage_start_ts,
+        coverage_end_ts=coverage_end_ts,
+    )
+    if isinstance(funding_result, dict):
+        funding_cost = float(funding_result.get("cost", 0.0))
+        funding_source = str(funding_result.get("funding_source", "assumed"))
+    else:
+        funding_cost = float(funding_result)
+        funding_source = "assumed"
+    return {
+        "side": side,
+        "entry_ts": entry_ts,
+        "exit_ts": exit_ts + HOUR_MS,
+        "entry_price": entry_price,
+        "exit_price": exec_exit,
+        "stop": stop,
+        "target": target,
+        "exit_reason": exit_info["exit_reason"],
+        "gap_fill": exit_info["gap_fill"],
+        "gross_return": gross,
+        "fees": fees,
+        "funding_cost": funding_cost,
+        "funding_source": funding_source,
+        "net_return": gross - fees - funding_cost,
+    }
+
 def run_backtest(
     candles,
     strategy,
@@ -204,8 +340,7 @@ def run_backtest(
         end_ts = _candle_ts(candles[-1]) + HOUR_MS if candles else 0
     funding_auto = _load_funding_auto()
     trades = []
-    sorted_candles = sorted([c for c in candles if _is_confirmed(c)], key=_candle_ts)
-    sorted_candles = [c for c in sorted_candles if start_ts - int(warmup_hours) * HOUR_MS <= _candle_ts(c) < end_ts]
+    sorted_candles = _window(candles, start_ts, end_ts, warmup_hours)
     for idx, candle in enumerate(sorted_candles):
         t = _candle_ts(candle)
         if t < start_ts:
@@ -213,7 +348,6 @@ def run_backtest(
         if t + HOUR_MS > end_ts:
             continue
         # sorted_candles holds only confirmed candles in time order, so the candles closed by t+1h with start <= t are exactly the first idx+1
-        # (same set as _closed_candles_up_to(...) filtered to ts <= t; equality is tested). This replaces an O(n) filter per candle.
         visible = sorted_candles[:idx + 1]
         if idx <= busy_until_idx - 1:
             stats['skipped_busy'] += 1
@@ -234,135 +368,22 @@ def run_backtest(
             continue
         stop = float(stop)
         target = float(targets[0])
-        if idx + 1 >= len(sorted_candles):
+        ent = entry_fill(sorted_candles, idx, side, trade_size_usd, slippage_multiplier, tick_size)
+        if not ent["ok"]:
+            if ent.get("reason"):
+                stats[ent["reason"]] += 1
             continue
-        entry_candle = sorted_candles[idx + 1]
-        entry_ts = _candle_ts(entry_candle)
-        entry_price_raw = _candle_open(entry_candle)
-        if entry_price_raw <= 0:
+        ex = simulate_exit(sorted_candles, idx, side, ent["entry_price"], stop, target, max_holding_hours)
+        if not ex["ok"]:
             continue
-        liq = _prior_median_turnover(sorted_candles[:idx + 1])
-        if liq is None:
-            stats['rejected_no_liquidity_history'] += 1
-            continue
-        floor = tick_floor_rate(tick_size, _candle_close(sorted_candles[idx]))
-        entry_slip = _slippage_rate(entry_candle, trade_size_usd, slippage_multiplier, liq_turnover=liq, reject_over_cap=True, tick_floor=floor)
-        if entry_slip is None:
-            stats['rejected_slippage_cap'] += 1
-            continue
-        if side == "long":
-            entry_price = entry_price_raw * (1.0 + entry_slip)
-        else:
-            entry_price = entry_price_raw * (1.0 - entry_slip)
-        if side == "long" and not (stop < entry_price < target):
-            continue
-        if side == "short" and not (target < entry_price < stop):
-            continue
-        exit_price = None
-        exit_ts = None
-        gap_fill = False
-        exit_reason = "max_holding"
-        max_idx = min(len(sorted_candles) - 1, idx + 1 + int(max_holding_hours))
-        for j in range(idx + 1, max_idx + 1):
-            c = sorted_candles[j]
-            high = _candle_high(c)
-            low = _candle_low(c)
-            hit_stop = False
-            hit_target = False
-            if side == "long":
-                if low <= stop:
-                    hit_stop = True
-                if high >= target:
-                    hit_target = True
-            else:
-                if high >= stop:
-                    hit_stop = True
-                if low <= target:
-                    hit_target = True
-            if hit_stop:
-                # A stop is a market order once triggered. If the bar OPENS beyond the stop (gap), the fill is at the open, not at the stop price.
-                o_j = _candle_open(c)
-                fill = stop
-                if side == "long" and o_j < stop:
-                    fill = o_j; gap_fill = True
-                if side == "short" and o_j > stop:
-                    fill = o_j; gap_fill = True
-                exit_price = fill
-                exit_ts = _candle_ts(c)
-                exit_reason = "stop_first" if hit_target else "stop"
-                break
-            if hit_target:
-                exit_price = target
-                exit_ts = _candle_ts(c)
-                exit_reason = "target"
-                break
-            if j == max_idx:
-                exit_price = _candle_close(c)
-                exit_ts = _candle_ts(c)
-                exit_reason = "max_holding"
-                break
-        if exit_price is None or exit_ts is None:
-            continue
-        exit_k = None
-        for k in range(idx + 1, max_idx + 1):
-            if _candle_ts(sorted_candles[k]) == exit_ts:
-                exit_k = k
-                break
-        if exit_k is None:
-            exit_k = idx + 1
-        busy_until_idx = exit_k + 1
-        liq_x = _prior_median_turnover(sorted_candles[:exit_k])
-        if liq_x is None:
-            liq_x = liq
-        exit_slip = _slippage_rate(sorted_candles[exit_k], trade_size_usd, slippage_multiplier, liq_turnover=liq_x, tick_floor=tick_floor_rate(tick_size, _candle_close(sorted_candles[exit_k - 1]) if exit_k > 0 else None))
-        if exit_reason == "target":
-            exec_exit = float(exit_price)
-        else:
-            if side == "long":
-                exec_exit = float(exit_price) * (1.0 - exit_slip)
-            else:
-                exec_exit = float(exit_price) * (1.0 + exit_slip)
-        if side == "long":
-            gross = (exec_exit - entry_price) / entry_price
-        else:
-            gross = (entry_price - exec_exit) / entry_price
-        fees = 2.0 * FEE_RATE
-        funding_result = funding_auto(
-            side,
-            entry_ts,
-            exit_ts + HOUR_MS,
-            settlements if settlements is not None else [],
-            assumed_rate_per_8h,
-            interval_hours=funding_interval_hours,
-            coverage_start_ts=coverage_start_ts,
-            coverage_end_ts=coverage_end_ts,
-        )
-        if isinstance(funding_result, dict):
-            funding_cost = float(funding_result.get("cost", 0.0))
-            funding_source = str(funding_result.get("funding_source", "assumed"))
-        else:
-            funding_cost = float(funding_result)
-            funding_source = "assumed"
-        net = gross - fees - funding_cost
-        trades.append(
-            {
-                "side": side,
-                "entry_ts": entry_ts,
-                "exit_ts": exit_ts + HOUR_MS,
-                "entry_price": entry_price,
-                "exit_price": exec_exit,
-                "stop": stop,
-                "target": target,
-                "exit_reason": exit_reason,
-                "gap_fill": gap_fill,
-                "regime": reg_t,
-                "gross_return": gross,
-                "fees": fees,
-                "funding_cost": funding_cost,
-                "funding_source": funding_source,
-                "net_return": net,
-            }
-        )
+        busy_until_idx = ex["exit_k"] + 1
+        exec_exit = exit_fill(sorted_candles, ex["exit_k"], side, ex["exit_price"], ex["exit_reason"],
+                              trade_size_usd, slippage_multiplier, tick_size, liq=ent["liq"])
+        tr = trade_record(side, _candle_ts(sorted_candles[idx + 1]), ent["entry_price"], stop, target, ex, exec_exit,
+                          funding_auto, settlements, assumed_rate_per_8h, funding_interval_hours,
+                          coverage_start_ts, coverage_end_ts)
+        tr["regime"] = reg_t
+        trades.append(tr)
     return trades
 
 def make_universe_gate_factory(candles_by_symbol, min_turnover_usd=60_000_000, lookback_hours=24):
@@ -499,24 +520,13 @@ def bootstrap_mean_zero(returns, n_iter=5000, seed=12345):
     p = (count_ge + 1) / (int(n_iter) + 1)
     return {"p_value": p, "observed_sharpe": observed, "n_iter": int(n_iter)}
 
-def random_signal_test(
-    candles,
-    strategy,
-    n_random=200,
-    seed=999,
-    trade_size_usd=1000.0,
-    max_holding_hours=24,
-    slippage_multiplier=2.0,
-    assumed_rate_per_8h=0.0001,
-    funding_interval_hours=8,
-    settlements=None,
-    coverage_start_ts=None,
-    coverage_end_ts=None,
-    run_kwargs=None,
-):
-    """Random signals under the SAME run settings (run_kwargs: regime, universe_gate, tick_size, warmup_hours, start/end ...),
-    with stop/target distances and trade frequency matched to the real strategy's trades (median stop and target distance in %,
-    signal spacing set so the random trade count is about the real count)."""
+def random_signal_test(candles, strategy, n_random=None, seed=None, trade_size_usd=1000.0,
+                       max_holding_hours=24, slippage_multiplier=2.0, assumed_rate_per_8h=0.0001,
+                       funding_interval_hours=8, settlements=None, coverage_start_ts=None,
+                       coverage_end_ts=None, run_kwargs=None):
+    """Single-symbol random-signal gate (PREREG 10.4). Thin wrapper over backtest/random_gate.py:
+    the null uses the same candle window, the same costs and the same exit simulator as the real arm."""
+    from backtest import random_gate
     kw = dict(
         trade_size_usd=trade_size_usd,
         max_holding_hours=max_holding_hours,
@@ -529,27 +539,32 @@ def random_signal_test(
     )
     kw.update(run_kwargs or {})
     real_trades = run_backtest(candles, strategy, **kw)
-    if not real_trades:
-        return {"p_value": 1.0, "observed_sharpe": 0.0, "n_random": int(n_random), "n_real_trades": 0}
-    observed = _sharpe_per_trade([t["net_return"] for t in real_trades])
-    stop_d = statistics.median(abs(t["stop"] - t["entry_price"]) / t["entry_price"] for t in real_trades)
-    targ_d = statistics.median(abs(t["target"] - t["entry_price"]) / t["entry_price"] for t in real_trades)
-    every_n = max(1, int(len(candles) / max(1, len(real_trades))))
-    rng = random.Random(seed)
-    count_ge = 0
-    counts = []
-    for i in range(int(n_random)):
-        rand_strategy = RandomSignalStrategy(seed=seed + 1000 + i, every_n=every_n, stop_pct=stop_d, target_pct=targ_d)
-        rand_trades = run_backtest(candles, rand_strategy, **kw)
-        if not rand_trades:
-            continue
-        counts.append(len(rand_trades))
-        s_ = _sharpe_per_trade([t["net_return"] for t in rand_trades])
-        if s_ >= observed:
-            count_ge += 1
-    p = (count_ge + 1) / (int(n_random) + 1)
-    return {"p_value": p, "observed_sharpe": observed, "n_random": int(n_random), "n_real_trades": len(real_trades),
-            "median_random_trades": (statistics.median(counts) if counts else 0), "matched_stop_pct": stop_d, "matched_target_pct": targ_d}
+    start_ts = kw.get("start_ts")
+    if start_ts is None:
+        start_ts = _candle_ts(candles[0]) if candles else 0
+    end_ts = kw.get("end_ts")
+    if end_ts is None:
+        end_ts = _candle_ts(candles[-1]) + HOUR_MS if candles else 0
+    symbol = "SINGLE"
+    for t in real_trades:
+        t["symbol"] = symbol
+        t["period"] = "run"
+    windows = random_gate.build_windows({symbol: candles}, {"run": (start_ts, end_ts)}, kw.get("warmup_hours", 0))
+    costs = {
+        "trade_size_usd": kw["trade_size_usd"],
+        "max_holding_hours": kw["max_holding_hours"],
+        "slippage_multiplier": kw["slippage_multiplier"],
+        "assumed_rate_per_8h": kw["assumed_rate_per_8h"],
+        "funding_interval_hours": kw["funding_interval_hours"],
+        "coverage_start_ts": kw.get("coverage_start_ts"),
+        "coverage_end_ts": kw.get("coverage_end_ts"),
+        "tick_size_by_symbol": {symbol: kw.get("tick_size")},
+        "settlements_by_symbol": {symbol: kw.get("settlements")},
+    }
+    draws = random_gate.DEFAULT_DRAWS if n_random is None else n_random
+    sd = random_gate.DEFAULT_SEED if seed is None else seed
+    return random_gate.random_signal_gate(real_trades, windows, n_random=draws, seed=sd, costs=costs)
+
 
 def evaluate(trades, n_trials=1, bootstrap=None, random_test=None, gates=None, var_sr=None):
     returns = [float(t["net_return"]) for t in trades]

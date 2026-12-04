@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a1020" />
+  <title>إشارة</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">إ</div>
+      <div>
+        <h1>إشارة</h1>
+        <div class="mode-pill" id="modePill">—</div>
+      </div>
+    </div>
+    <button class="refresh" id="refreshBtn" type="button">تحديث</button>
+  </header>
+
+  <div class="banner demo" id="banner">
+    <span class="tag" id="bannerBadge">تجريبي</span>
+    <span id="bannerText">نسخة تجريبية: كل الإشارات وهمية وليست توصيات</span>
+  </div>
+
+  <div class="meta">
+    <span id="updatedAt">آخر تحديث: —</span>
+    <span id="engineVersion">—</span>
+  </div>
+
+  <main>
+    <section id="tab-signals">
+      <div id="signalsList"></div>
+      <footer class="note">ليست نصيحة مالية. التطبيق لا ينفّذ أي صفقة ولا يطلب مفاتيح حساب.</footer>
+    </section>
+
+    <section id="tab-paper" hidden>
+      <h2>التداول الورقي</h2>
+      <p class="lead">مرحلة اختبار بعد الباكتست: إشارات حقيقية على حساب وهمي، بلا أموال.</p>
+      <div class="card" id="paperCard"></div>
+      <footer class="note">لا يبدأ التداول الورقي قبل اجتياز كل البوابات المسجّلة مسبقًا.</footer>
+    </section>
+
+    <section id="tab-proof" hidden>
+      <h2>الإثبات</h2>
+      <p class="lead">نتائج الباكتست المسجّل مسبقًا. الأرقام تظهر فقط بعد تشغيل حقيقي على بيانات OKX.</p>
+      <div class="card">
+        <table class="gates">
+          <thead>
+            <tr><th>البوابة</th><th style="text-align:end">القيمة</th><th style="text-align:end">الحالة</th></tr>
+          </thead>
+          <tbody id="gatesBody"></tbody>
+        </table>
+      </div>
+      <footer class="note" id="proofNote">لم تُشغّل بعد</footer>
+    </section>
+
+    <section id="tab-about" hidden>
+      <h2>حول التطبيق</h2>
+      <div class="card">
+        <p style="margin:0 0 10px">
+          «إشارة» تعرض توصيات عملات مشتقة على عقود USDT الدائمة، مبنية على قواعد مسجّلة مسبقًا
+          قبل أي تشغيل على بيانات حقيقية.
+        </p>
+        <p style="margin:0 0 10px">
+          الشاشة الحالية نسخة تجريبية: الإشارات وهمية، والغرض منها معاينة الشكل والتدفق فقط.
+        </p>
+        <p style="margin:0 0 10px">
+          لا تنفيذ صفقات، ولا مفاتيح حساب، ولا أرقام أداء قبل اجتياز البوابات.
+        </p>
+        <p style="margin:0">
+          البيانات: OKX فقط. اللغة: العربية. التحديث: يدوي.
+        </p>
+      </div>
+      <div class="card">
+        <div class="row" style="margin-top:0"><span>الإصدار</span><span id="aboutVersion">—</span></div>
+        <div class="row"><span>وضع التشغيل</span><span id="aboutMode">—</span></div>
+        <div class="row"><span>البوابات</span><span id="aboutGates">—</span></div>
+      </div>
+      <footer class="note">ليست نصيحة مالية. القرار والمسؤولية للمستخدم.</footer>
+    </section>
+  </main>
+
+  <nav class="tabs" role="tablist">
+    <button type="button" role="tab" aria-selected="true" data-tab="signals"><span class="ico">◎</span>الإشارات</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="paper"><span class="ico">▤</span>الورقي</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="proof"><span class="ico">✓</span>الإثبات</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="about"><span class="ico">؟</span>حول</button>
+  </nav>
+
+  <script src="gate.js"></script>
+  <script src="demo/demo-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
