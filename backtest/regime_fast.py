@@ -13,6 +13,16 @@ from regime import classifier as C
 from backtest.regime_series import BREADTH_TOP_N, HOUR_MS
 
 CF = C.CONFIG
+# Pre-registered variants. Only the keys listed override the classifier CONFIG. [CHOICE] values, not verified.
+VARIANTS = {
+    "v1_draft": {},   # original thresholds, kept only so the old result can be reproduced
+    "v2_inputs_based": {"EMA_SLOPE_TREND": 0.10, "BREADTH_EXTREME_HIGH": None, "MIN_BREADTH_UNIVERSE": 15},
+}
+
+def _cfg(variant):
+    c = dict(CF); c.update({"MIN_BREADTH_UNIVERSE": 0})
+    c.update(VARIANTS[variant] if isinstance(variant, str) else variant)
+    return c
 
 class CoinSeries:
     def __init__(self, candles):
@@ -43,7 +53,7 @@ def features(s, i):
             "boll_pct": C.calc_bollinger_width_percentile(s.boll, i, CF["BOLLINGER_PERCENTILE_LOOKBACK"]),
             "e200": s.ema200[i], "close": s.close[i], "e50": s.ema50[i]}
 
-def _market(btc, i, breadth, state):
+def _market(btc, i, breadth, state, cf=CF):
     if i < CF["MIN_CANDLES"]:
         return "NO_TRADE"
     ev = {}
@@ -51,7 +61,8 @@ def _market(btc, i, breadth, state):
         b0 = btc.close[i - 24]
         if b0 != 0 and (btc.close[i] - b0) / b0 * 100.0 < -CF["BTC_CRASH_24H_PCT"]:
             return C._apply_market_hysteresis("NO_TRADE", ev, state, True)[0]
-    if breadth is not None and (breadth < CF["BREADTH_EXTREME_LOW"] or breadth > CF["BREADTH_EXTREME_HIGH"]):
+    hi = cf["BREADTH_EXTREME_HIGH"]
+    if breadth is not None and (breadth < cf["BREADTH_EXTREME_LOW"] or (hi is not None and breadth > hi)):
         return C._apply_market_hysteresis("NO_TRADE", ev, state, True)[0]
     f = features(btc, i)
     adx, slope, ap = f["adx"], f["slope"], f["atr_pct"]
@@ -59,13 +70,13 @@ def _market(btc, i, breadth, state):
         return C._apply_market_hysteresis("NO_TRADE", ev, state, True)[0]
     cand = "RANGE"
     if adx is not None and slope is not None and breadth is not None:
-        if adx > CF["ADX_TREND_ENTER"] and slope > CF["EMA_SLOPE_TREND"] and breadth > CF["BREADTH_TREND_UP_MIN"]:
+        if adx > CF["ADX_TREND_ENTER"] and slope > cf["EMA_SLOPE_TREND"] and breadth > CF["BREADTH_TREND_UP_MIN"]:
             cand = "TREND_UP"
-        elif adx > CF["ADX_TREND_ENTER"] and slope < -CF["EMA_SLOPE_TREND"] and breadth < CF["BREADTH_TREND_DOWN_MAX"]:
+        elif adx > CF["ADX_TREND_ENTER"] and slope < -cf["EMA_SLOPE_TREND"] and breadth < CF["BREADTH_TREND_DOWN_MAX"]:
             cand = "TREND_DOWN"
     return C._apply_market_hysteresis(cand, ev, state, False)[0]
 
-def _coin(sym, s, i, mreg, turnover, state):
+def _coin(sym, s, i, mreg, turnover, state, cf=CF):
     if mreg == "NO_TRADE" or i < CF["MIN_CANDLES"]:
         return "NO_TRADE"
     ev = {}
@@ -77,13 +88,13 @@ def _coin(sym, s, i, mreg, turnover, state):
         return C._apply_coin_hysteresis(sym, "NO_TRADE", ev, state)[0]
     cand = "RANGE"
     if not (adx is None or slope is None or e200 is None):
-        if adx > CF["ADX_TREND_ENTER"] and slope > CF["EMA_SLOPE_TREND"] and close > e200:
+        if adx > CF["ADX_TREND_ENTER"] and slope > cf["EMA_SLOPE_TREND"] and close > e200:
             cand = "TREND_UP"
-        elif adx > CF["ADX_TREND_ENTER"] and slope < -CF["EMA_SLOPE_TREND"] and close < e200:
+        elif adx > CF["ADX_TREND_ENTER"] and slope < -cf["EMA_SLOPE_TREND"] and close < e200:
             cand = "TREND_DOWN"
     return C._apply_coin_hysteresis(sym, cand, ev, state)[0]
 
-def universe_and_breadth(series, idxs, dts, min_turnover):
+def universe_and_breadth(series, idxs, dts, min_turnover, min_universe=0):
     turnover = {s: series[s].t24[i] for s, i in idxs.items()}
     uni = sorted([s for s, t in turnover.items() if t >= min_turnover], key=lambda s: -turnover[s])[:BREADTH_TOP_N]
     above = tot = 0
@@ -91,10 +102,11 @@ def universe_and_breadth(series, idxs, dts, min_turnover):
         e = series[s].ema50[idxs[s]]
         if e is not None:
             tot += 1; above += 1 if series[s].close[idxs[s]] > e else 0
-    return turnover, (100.0 * above / tot if tot else None)
+    return turnover, (100.0 * above / tot if tot and tot >= min_universe else None)
 
-def compute_regime_table_fast(candles_by_symbol, decision_times, btc_symbol="BTCUSDT", min_turnover=60_000_000):
+def compute_regime_table_fast(candles_by_symbol, decision_times, btc_symbol="BTCUSDT", min_turnover=60_000_000, variant="v1_draft"):
     """Same return shape as regime_series.compute_regime_table. Must be called with the decision times in the set; processed in time order."""
+    cf = _cfg(variant)
     series = {s: CoinSeries(cs) for s, cs in candles_by_symbol.items()}
     state = {"market_regime": "RANGE", "market_regime_pending": None, "market_regime_pending_count": 0,
              "coin_regimes": {}, "updated_at": None, "mode": "backtest"}
@@ -104,9 +116,9 @@ def compute_regime_table_fast(candles_by_symbol, decision_times, btc_symbol="BTC
         idxs = {s: i for s, i in idxs.items() if i >= 0}
         if btc_symbol not in idxs:
             continue
-        turnover, breadth = universe_and_breadth(series, idxs, dts, min_turnover)
-        mreg = _market(series[btc_symbol], idxs[btc_symbol], breadth, state)
+        turnover, breadth = universe_and_breadth(series, idxs, dts, min_turnover, cf["MIN_BREADTH_UNIVERSE"])
+        mreg = _market(series[btc_symbol], idxs[btc_symbol], breadth, state, cf)
         out["__market__"][dts] = mreg
         for s, i in idxs.items():
-            out[s][dts] = _coin(s, series[s], i, mreg, turnover[s], state)
+            out[s][dts] = _coin(s, series[s], i, mreg, turnover[s], state, cf)
     return out

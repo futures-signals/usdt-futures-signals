@@ -8,7 +8,7 @@ Fetching from OKX is a separate explicit step (data/okx_client.candles_history);
 """
 import argparse, json, math
 from bisect import bisect_right
-from backtest.regime_fast import CoinSeries, universe_and_breadth, _market, HOUR_MS
+from backtest.regime_fast import CoinSeries, universe_and_breadth, _market, _cfg, HOUR_MS
 
 SLOPE_GRID = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.5]
 BREADTH_GRID_HIGH = [70, 75, 80, 85, 90, 95]
@@ -26,7 +26,8 @@ def summarize(xs):
 def share(xs, f):
     return sum(1 for x in xs if f(x)) / len(xs) if xs else None
 
-def collect(candles_by_symbol, start=None, end=None, btc="BTCUSDT", min_turnover=60_000_000):
+def collect(candles_by_symbol, start=None, end=None, btc="BTCUSDT", min_turnover=60_000_000, variant="v1_draft"):
+    cf = _cfg(variant)
     series = {s: CoinSeries(c) for s, c in candles_by_symbol.items()}
     b = series[btc]
     state = {"market_regime": "RANGE", "market_regime_pending": None, "market_regime_pending_count": 0, "coin_regimes": {}, "updated_at": None, "mode": "backtest"}
@@ -37,8 +38,8 @@ def collect(candles_by_symbol, start=None, end=None, btc="BTCUSDT", min_turnover
             pass
         idxs = {s: ser.idx_at(dts) for s, ser in series.items()}
         idxs = {s: i for s, i in idxs.items() if i >= 0}
-        _, breadth = universe_and_breadth(series, idxs, dts, min_turnover)
-        mreg = _market(b, j, breadth, state)
+        _, breadth = universe_and_breadth(series, idxs, dts, min_turnover, cf["MIN_BREADTH_UNIVERSE"])
+        mreg = _market(b, j, breadth, state, cf)
         if (start is not None and dts < start) or (end is not None and dts >= end): continue
         if j < 250: continue          # classifier warmup (MIN_CANDLES)
         rows.append({"ts": dts, "slope": b.slope(j), "adx": b.adx[j], "breadth": breadth, "regime": mreg})
@@ -54,12 +55,13 @@ def runs(seq):
     if cur is not None: out.append((cur, n))
     return out
 
-def build_report(rows):
+def build_report(rows, variant="v1_draft"):
+    st = _cfg(variant)["EMA_SLOPE_TREND"]
     sl = [r["slope"] for r in rows if r["slope"] is not None]
     asl = [abs(x) for x in sl]
     br = [r["breadth"] for r in rows if r["breadth"] is not None]
     adx = [r["adx"] for r in rows if r["adx"] is not None]
-    rep = {"hours": len(rows),
+    rep = {"variant": variant, "trend_slope_threshold": st, "hours": len(rows),
            "slope_atr_per_bar": summarize(sl), "abs_slope": summarize(asl),
            "slope_share_ge": {str(t): {"up(>=t)": share(sl, lambda x: x >= t), "down(<=-t)": share(sl, lambda x: x <= -t)} for t in SLOPE_GRID},
            "breadth": summarize(br),
@@ -72,14 +74,14 @@ def build_report(rows):
     rr = runs(reg)
     rep["regime_median_run_hours"] = {k: pct([n for r, n in rr if r == k], 50) for k in sorted(set(reg))}
     both = [r for r in rows if r["slope"] is not None and r["adx"] is not None and r["breadth"] is not None]
-    rep["joint_up_without_regime_hysteresis"] = share(both, lambda r: r["adx"] > 25 and r["slope"] > 0.8 and r["breadth"] > 60)
-    rep["joint_down_without_regime_hysteresis"] = share(both, lambda r: r["adx"] > 25 and r["slope"] < -0.8 and r["breadth"] < 40)
+    rep["joint_up_without_regime_hysteresis"] = share(both, lambda r: r["adx"] > 25 and r["slope"] > st and r["breadth"] > 60)
+    rep["joint_down_without_regime_hysteresis"] = share(both, lambda r: r["adx"] > 25 and r["slope"] < -st and r["breadth"] < 40)
     years = {}
     for r in rows: years.setdefault(__import__("time").strftime("%Y", __import__("time").gmtime(r["ts"] / 1000)), []).append(r)
     rep["by_year"] = {y: {"hours": len(v),
                           "abs_slope_p50": pct([abs(r["slope"]) for r in v if r["slope"] is not None], 50),
                           "abs_slope_p90": pct([abs(r["slope"]) for r in v if r["slope"] is not None], 90),
-                          "share_abs_slope_ge_0.8": share([r["slope"] for r in v if r["slope"] is not None], lambda x: abs(x) >= 0.8),
+                          "share_abs_slope_ge_trend": share([r["slope"] for r in v if r["slope"] is not None], lambda x: abs(x) >= st),
                           "breadth_p50": pct([r["breadth"] for r in v if r["breadth"] is not None], 50),
                           "share_breadth_gt_85": share([r["breadth"] for r in v if r["breadth"] is not None], lambda x: x > 85)}
                       for y, v in sorted(years.items())}
@@ -89,7 +91,7 @@ def f(x, d=3): return "n/a" if x is None else ("%.*f" % (d, x))
 
 def to_markdown(rep):
     L = ["# Regime inputs: descriptive distributions (no strategy, no trades, no P&L)", "",
-         "Hours analysed: %d. Breadth known in %s of hours." % (rep["hours"], f(rep["breadth_known_share"], 3)), "",
+         "Variant: %s (trend slope threshold %s). Hours analysed: %d. Breadth known in %s of hours." % (rep["variant"], rep["trend_slope_threshold"], rep["hours"], f(rep["breadth_known_share"], 3)), "",
          "All thresholds below are the owner's call. Nothing here is a recommendation.", ""]
     def table(name, s):
         L.append("**%s** (n=%d)" % (name, s["n"])); L.append("")
@@ -108,17 +110,17 @@ def to_markdown(rep):
           "Market regime share under current draft thresholds (with hysteresis): " + ", ".join("%s %s" % (k, f(v)) for k, v in rep["regime_share_current_thresholds"].items()),
           "Median regime run length (hours): " + ", ".join("%s %s" % (k, f(v, 1)) for k, v in rep["regime_median_run_hours"].items()),
           "Joint conditions without hysteresis: TREND_UP %s, TREND_DOWN %s" % (f(rep["joint_up_without_regime_hysteresis"]), f(rep["joint_down_without_regime_hysteresis"])), "",
-          "| year | hours | |slope| p50 | |slope| p90 | share |slope|>=0.8 | breadth p50 | share breadth>85 |", "|---|---|---|---|---|---|---|"]
+          "| year | hours | |slope| p50 | |slope| p90 | share |slope|>=trend thr | breadth p50 | share breadth>85 |", "|---|---|---|---|---|---|---|"]
     for y, v in rep["by_year"].items():
-        L.append("| %s | %d | %s | %s | %s | %s | %s |" % (y, v["hours"], f(v["abs_slope_p50"], 2), f(v["abs_slope_p90"], 2), f(v["share_abs_slope_ge_0.8"]), f(v["breadth_p50"], 1), f(v["share_breadth_gt_85"])))
+        L.append("| %s | %d | %s | %s | %s | %s | %s |" % (y, v["hours"], f(v["abs_slope_p50"], 2), f(v["abs_slope_p90"], 2), f(v["share_abs_slope_ge_trend"]), f(v["breadth_p50"], 1), f(v["share_breadth_gt_85"])))
     return "\n".join(L) + "\n"
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--candles", required=True); ap.add_argument("--start", type=int); ap.add_argument("--end", type=int)
-    ap.add_argument("--out", default="regime_inputs_report.md")
+    ap.add_argument("--out", default="regime_inputs_report.md"); ap.add_argument("--variant", default="v1_draft")
     a = ap.parse_args()
     with open(a.candles) as fh: d = json.load(fh)
-    rep = build_report(collect(d, a.start, a.end))
+    rep = build_report(collect(d, a.start, a.end, variant=a.variant), a.variant)
     open(a.out, "w").write(to_markdown(rep)); open(a.out + ".json", "w").write(json.dumps(rep, indent=1))
     print("wrote", a.out)
 if __name__ == "__main__": main()
