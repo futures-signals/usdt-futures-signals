@@ -25,11 +25,29 @@ def atr(candles, period=ATR_PERIOD):
         a = (a * (period - 1) + tr) / period
     return a
 
+def _atr_step(a, tr, period=ATR_PERIOD):
+    return (a * (period - 1) + tr) / period
+
 class BreakoutRetestLong:
     def __init__(self, require_regime="TREND_UP", target_r=TARGET_R):
+        self._atr_cache = None   # (first_ts, n_used, atr) so ATR is extended by one bar instead of recomputed; same operations in the same order, so the value is identical to atr(candles)
         self.require_regime = require_regime
         self.target_r = float(target_r)
         self._used = set()   # breakout bar timestamps already traded
+
+    def _atr_inc(self, candles):
+        n = len(candles)
+        c = self._atr_cache
+        if c is not None and c[0] == candles[0][0] and c[1] <= n and c[3] == candles[c[1] - 1][0]:
+            first, used, a, _ = c
+            for i in range(used, n):
+                h, l, pc = _f(candles[i], 2), _f(candles[i], 3), _f(candles[i - 1], 4)
+                a = _atr_step(a, max(h - l, abs(h - pc), abs(l - pc)))
+        else:
+            a = atr(candles)
+        if a is not None:
+            self._atr_cache = (candles[0][0], n, a, candles[n - 1][0])
+        return a
 
     def signal(self, candles, regime):
         if self.require_regime is not None and regime != self.require_regime:
@@ -38,7 +56,7 @@ class BreakoutRetestLong:
         if n < LOOKBACK + ATR_PERIOD + 2:
             return None
         k = n - 1
-        a = atr(candles)
+        a = self._atr_inc(candles)
         if not a or a <= 0:
             return None
         last = candles[k]

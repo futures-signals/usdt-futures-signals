@@ -212,8 +212,9 @@ def run_backtest(
             continue
         if t + HOUR_MS > end_ts:
             continue
-        visible = _closed_candles_up_to(sorted_candles, t + HOUR_MS)
-        visible = [c for c in visible if _candle_ts(c) <= t]
+        # sorted_candles holds only confirmed candles in time order, so the candles closed by t+1h with start <= t are exactly the first idx+1
+        # (same set as _closed_candles_up_to(...) filtered to ts <= t; equality is tested). This replaces an O(n) filter per candle.
+        visible = sorted_candles[:idx + 1]
         if idx <= busy_until_idx - 1:
             stats['skipped_busy'] += 1
             continue
@@ -364,8 +365,8 @@ def run_backtest(
         )
     return trades
 
-def make_universe_gate(candles_by_symbol, symbol, min_turnover_usd=60_000_000, lookback_hours=24):
-    """Returns gate(decision_ts) -> True if symbol is in the point-in-time universe."""
+def make_universe_gate_factory(candles_by_symbol, min_turnover_usd=60_000_000, lookback_hours=24):
+    """Builds the point-in-time universe once per decision time and shares it across symbols. Returns gate_for(symbol) -> gate(decision_ts)."""
     import bisect
     build_universe = _load_universe_builder()
     ordered = {}
@@ -373,7 +374,7 @@ def make_universe_gate(candles_by_symbol, symbol, min_turnover_usd=60_000_000, l
         ordered[sym] = sorted((c for c in (cs or []) if _is_confirmed(c)), key=_candle_ts)
     keys = {sym: [_candle_ts(c) for c in cs] for sym, cs in ordered.items()}
     cache = {}
-    def gate(decision_ts):
+    def members(decision_ts):
         if decision_ts not in cache:
             lo_ts = decision_ts - (lookback_hours + 1) * HOUR_MS
             window = {}
@@ -383,8 +384,14 @@ def make_universe_gate(candles_by_symbol, symbol, min_turnover_usd=60_000_000, l
                 window[sym] = cs[a:b]
             res = build_universe(window, decision_ts, min_turnover_usd=min_turnover_usd, lookback_hours=lookback_hours)
             cache[decision_ts] = {x["symbol"] for x in res["included"]}
-        return symbol in cache[decision_ts]
-    return gate
+        return cache[decision_ts]
+    def gate_for(symbol):
+        return lambda decision_ts: symbol in members(decision_ts)
+    return gate_for
+
+def make_universe_gate(candles_by_symbol, symbol, min_turnover_usd=60_000_000, lookback_hours=24):
+    """Returns gate(decision_ts) -> True if symbol is in the point-in-time universe."""
+    return make_universe_gate_factory(candles_by_symbol, min_turnover_usd, lookback_hours)(symbol)
 
 def run_walk_forward(
     candles_by_symbol,
@@ -405,6 +412,7 @@ def run_walk_forward(
     results = {}
     stats_by_period = {}
     run_walk_forward.last_stats = stats_by_period
+    gate_for = make_universe_gate_factory(candles_by_symbol)   # one shared universe cache for all symbols and periods
     for period_name, (p_start, p_end) in (periods or PERIODS).items():
         period_trades = []
         for symbol in sorted(candles_by_symbol.keys()):
@@ -414,7 +422,7 @@ def run_walk_forward(
                 continue
             if not in_period:
                 continue
-            gate = make_universe_gate(candles_by_symbol, symbol)
+            gate = gate_for(symbol)
             strategy = strategy_factory(symbol)
             trades = run_backtest(
                 in_period,

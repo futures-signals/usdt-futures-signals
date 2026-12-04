@@ -35,11 +35,11 @@ class T(unittest.TestCase):
         d = data(300, 5); d["C01USDT"].append(list(d["C01USDT"][-1]))   # duplicate bar
         with tempfile.TemporaryDirectory() as t:
             with self.assertRaises(IntegrityError):
-                run_pipeline(d, TICK, os.path.join(t, "log.json"), periods=PER, allow_real_run=True, regime_window=300)
+                run_pipeline(d, TICK, os.path.join(t, "log.json"), periods=PER, allow_real_run=True)
     def test_end_to_end_synthetic(self):
         with tempfile.TemporaryDirectory() as t:
             log = os.path.join(t, "log.json")
-            out = run_pipeline(data(), TICK, log, periods=PER, allow_real_run=True, bootstrap_iter=200, n_prior_trials=2, regime_window=300, warmup_hours=100, require_regime=None)   # None: wiring test only, the regime gate is covered elsewhere
+            out = run_pipeline(data(), TICK, log, periods=PER, allow_real_run=True, bootstrap_iter=200, n_prior_trials=2, warmup_hours=100, require_regime=None)   # None: wiring test only, the regime gate is covered elsewhere
             with open(log) as f:
                 entries = json.load(f)
             self.assertEqual(len(entries), 3)                         # one logged trial per target R
