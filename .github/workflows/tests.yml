@@ -96,3 +96,13 @@ jobs:
         run: python3 -m unittest tests.test_pipeline -v
         env:
           PYTHONPATH: .
+
+      - name: Regime fast tests
+        run: python3 -m unittest tests.test_regime_fast -v
+        env:
+          PYTHONPATH: .
+
+      - name: Regime inputs report tests
+        run: python3 -m unittest tests.test_regime_inputs_report -v
+        env:
+          PYTHONPATH: .
