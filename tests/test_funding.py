@@ -160,5 +160,36 @@ class TestFundingCost(unittest.TestCase):
             generate_settlement_times(self.DAY0, self.DAY0 + 24 * self.H, 6)
 
 
+
+class TestSettlementBoundaries(unittest.TestCase):
+    """Boundary cases kept from the old okx_client.funding_cost tests."""
+
+    # 2024-01-01 00:00:00 UTC = 1704067200000 ms
+    DAY0 = 1704067200000
+    H = HOUR_MS
+
+    def test_midnight_boundary_8h(self):
+        # Entry 23:00 day 0, exit 01:00 day 1: crosses 00:00 day 1 exactly once.
+        times = generate_settlement_times(self.DAY0, self.DAY0 + 48 * self.H, 8)
+        self.assertAlmostEqual(
+            funding_cost("long", self.DAY0 + 23 * self.H, self.DAY0 + 25 * self.H, 0.0001, times),
+            0.0001,
+        )
+
+    def test_entry_and_exit_on_same_settlement(self):
+        times = generate_settlement_times(self.DAY0, self.DAY0 + 48 * self.H, 8)
+        self.assertEqual(
+            funding_cost("long", self.DAY0 + 8 * self.H, self.DAY0 + 8 * self.H, 0.0001, times),
+            0.0,
+        )
+
+    def test_no_crossing_between_settlements(self):
+        times = generate_settlement_times(self.DAY0, self.DAY0 + 48 * self.H, 8)
+        self.assertEqual(
+            funding_cost("long", self.DAY0 + 1 * self.H, self.DAY0 + 7 * self.H, 0.0001, times),
+            0.0,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

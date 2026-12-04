@@ -7,7 +7,6 @@ import urllib.request
 
 BASE_URL = "https://www.okx.com"
 BAR_INTERVAL_MS = {"1H": 3600 * 1000, "15m": 15 * 60 * 1000}
-SETTLEMENT_HOURS_UTC = (0, 8, 16)
 
 def _get(path, params=None):
     query = ""
@@ -187,29 +186,3 @@ def candles_history(
         "skipped": False,
         "complete": complete,
     }
-
-def funding_cost(side, entry_ts, exit_ts, rate_per_8h):
-    if entry_ts is None or exit_ts is None:
-        raise ValueError("entry_ts and exit_ts are required")
-    entry_ts = int(entry_ts)
-    exit_ts = int(exit_ts)
-    if exit_ts < entry_ts:
-        raise ValueError("exit_ts must be >= entry_ts")
-    s = str(side).strip().lower()
-    if s not in ("long", "short"):
-        raise ValueError("side must be 'long' or 'short'")
-    day_ms = 24 * 3600 * 1000
-    first_day = (entry_ts // day_ms) * day_ms
-    last_day = (exit_ts // day_ms) * day_ms
-    count = 0
-    day = first_day
-    while day <= last_day:
-        for h in SETTLEMENT_HOURS_UTC:
-            t = day + h * 3600 * 1000
-            if entry_ts < t <= exit_ts:
-                count += 1
-        day += day_ms
-    signed = count * float(rate_per_8h)
-    if s == "short":
-        signed = -signed
-    return signed

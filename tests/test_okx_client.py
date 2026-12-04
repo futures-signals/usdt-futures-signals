@@ -10,7 +10,6 @@ from data.okx_client import (
     from_okx_symbol,
     normalize_candles,
     to_okx_symbol,
-    funding_cost,
     candles_history,
 )
 
@@ -112,86 +111,6 @@ class TestCandlesHistoryNoNetwork(unittest.TestCase):
             self.assertTrue(second["skipped"])
             self.assertEqual(len(calls), calls_before)
             self.assertEqual(len(second["candles"]), 5)
-
-class TestFundingCost(unittest.TestCase):
-    # 2024-01-01 00:00:00 UTC = 1704067200000 ms
-    DAY0 = 1704067200000
-    H = 3600 * 1000
-
-    def test_no_crossing_between_settlements(self):
-        self.assertEqual(
-            funding_cost("long", self.DAY0 + 1 * self.H, self.DAY0 + 7 * self.H, 0.0001),
-            0.0,
-        )
-
-    def test_one_crossing(self):
-        self.assertAlmostEqual(
-            funding_cost("long", self.DAY0 + 7 * self.H, self.DAY0 + 9 * self.H, 0.0001),
-            0.0001,
-        )
-
-    def test_entry_exactly_on_settlement_does_not_pay_that_one(self):
-        # Entry at 08:00 exactly, exit at 09:00: no settlement strictly inside.
-        self.assertEqual(
-            funding_cost("long", self.DAY0 + 8 * self.H, self.DAY0 + 9 * self.H, 0.0001),
-            0.0,
-        )
-
-    def test_exit_exactly_on_settlement_pays_it(self):
-        # Entry 07:00, exit 08:00 exactly: 08:00 is inside (entry < t <= exit).
-        self.assertAlmostEqual(
-            funding_cost("long", self.DAY0 + 7 * self.H, self.DAY0 + 8 * self.H, 0.0001),
-            0.0001,
-        )
-
-    def test_entry_and_exit_both_on_same_settlement(self):
-        self.assertEqual(
-            funding_cost("long", self.DAY0 + 8 * self.H, self.DAY0 + 8 * self.H, 0.0001),
-            0.0,
-        )
-
-    def test_midnight_boundary(self):
-        # Entry 23:00 day 0, exit 01:00 day 1: crosses 00:00 day 1 once.
-        self.assertAlmostEqual(
-            funding_cost("long", self.DAY0 + 23 * self.H, self.DAY0 + 25 * self.H, 0.0001),
-            0.0001,
-        )
-
-    def test_three_settlements_in_24h(self):
-        self.assertAlmostEqual(
-            funding_cost("long", self.DAY0 + 1 * self.H, self.DAY0 + 25 * self.H, 0.0001),
-            0.0003,
-        )
-
-    def test_sign_symmetry(self):
-        entry = self.DAY0 + 7 * self.H
-        exit_ts = self.DAY0 + 9 * self.H
-        long_cost = funding_cost("long", entry, exit_ts, 0.0001)
-        short_cost = funding_cost("short", entry, exit_ts, 0.0001)
-        self.assertAlmostEqual(long_cost, -short_cost)
-        self.assertAlmostEqual(short_cost, -0.0001)
-
-    def test_sign_symmetry_multiple_crossings(self):
-        entry = self.DAY0 + 1 * self.H
-        exit_ts = self.DAY0 + 25 * self.H
-        self.assertAlmostEqual(
-            funding_cost("long", entry, exit_ts, 0.0002),
-            -funding_cost("short", entry, exit_ts, 0.0002),
-        )
-
-    def test_zero_length_trade(self):
-        self.assertEqual(
-            funding_cost("short", self.DAY0 + 5 * self.H, self.DAY0 + 5 * self.H, 0.0001),
-            0.0,
-        )
-
-    def test_invalid_side(self):
-        with self.assertRaises(ValueError):
-            funding_cost("buy", self.DAY0, self.DAY0 + self.H, 0.0001)
-
-    def test_exit_before_entry(self):
-        with self.assertRaises(ValueError):
-            funding_cost("long", self.DAY0 + self.H, self.DAY0, 0.0001)
 
 if __name__ == "__main__":
     unittest.main()
