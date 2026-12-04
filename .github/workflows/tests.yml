@@ -111,3 +111,8 @@ jobs:
         run: python3 -m unittest tests.test_coin_regime_share -v
         env:
           PYTHONPATH: .
+
+      - name: No-trade reasons tests
+        run: python3 -m unittest tests.test_no_trade_reasons -v
+        env:
+          PYTHONPATH: .

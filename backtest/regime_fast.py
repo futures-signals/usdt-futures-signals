@@ -53,21 +53,27 @@ def features(s, i):
             "boll_pct": C.calc_bollinger_width_percentile(s.boll, i, CF["BOLLINGER_PERCENTILE_LOOKBACK"]),
             "e200": s.ema200[i], "close": s.close[i], "e50": s.ema50[i]}
 
-def _market(btc, i, breadth, state, cf=CF):
+def _market(btc, i, breadth, state, cf=CF, why=None):
+    w = why if why is not None else {}
     if i < CF["MIN_CANDLES"]:
+        w["r"] = "warmup"
         return "NO_TRADE"
     ev = {}
     if i >= 24:
         b0 = btc.close[i - 24]
         if b0 != 0 and (btc.close[i] - b0) / b0 * 100.0 < -CF["BTC_CRASH_24H_PCT"]:
+            w["r"] = "btc_crash_24h"
             return C._apply_market_hysteresis("NO_TRADE", ev, state, True)[0]
     hi = cf["BREADTH_EXTREME_HIGH"]
     if breadth is not None and (breadth < cf["BREADTH_EXTREME_LOW"] or (hi is not None and breadth > hi)):
+        w["r"] = "breadth_extreme"
         return C._apply_market_hysteresis("NO_TRADE", ev, state, True)[0]
     f = features(btc, i)
     adx, slope, ap = f["adx"], f["slope"], f["atr_pct"]
     if ap is not None and adx is not None and ap > CF["ATR_PCT_HIGH_VOL"] and adx < CF["ADX_TREND_ENTER"]:
+        w["r"] = "high_vol_no_trend"
         return C._apply_market_hysteresis("NO_TRADE", ev, state, True)[0]
+    w["r"] = "candidate_not_no_trade"
     cand = "RANGE"
     if adx is not None and slope is not None and breadth is not None:
         if adx > CF["ADX_TREND_ENTER"] and slope > cf["EMA_SLOPE_TREND"] and breadth > CF["BREADTH_TREND_UP_MIN"]:
@@ -76,16 +82,21 @@ def _market(btc, i, breadth, state, cf=CF):
             cand = "TREND_DOWN"
     return C._apply_market_hysteresis(cand, ev, state, False)[0]
 
-def _coin(sym, s, i, mreg, turnover, state, cf=CF):
+def _coin(sym, s, i, mreg, turnover, state, cf=CF, why=None):
+    w = why if why is not None else {}
     if mreg == "NO_TRADE" or i < CF["MIN_CANDLES"]:
+        w["r"] = "market_no_trade" if mreg == "NO_TRADE" else "warmup"
         return "NO_TRADE"
     ev = {}
     if turnover < CF["MIN_TURNOVER_24H"]:
+        w["r"] = "turnover_below_floor"
         return C._apply_coin_hysteresis(sym, "NO_TRADE", ev, state)[0]
     f = features(s, i)
     adx, slope, e200, close = f["adx"], f["slope"], f["e200"], f["close"]
     if f["atr_pct"] is not None and adx is not None and f["atr_pct"] > CF["ATR_PCT_HIGH_VOL"] and adx < CF["ADX_TREND_ENTER"]:
+        w["r"] = "high_vol_no_trend"
         return C._apply_coin_hysteresis(sym, "NO_TRADE", ev, state)[0]
+    w["r"] = "candidate_not_no_trade"
     cand = "RANGE"
     if not (adx is None or slope is None or e200 is None):
         if adx > CF["ADX_TREND_ENTER"] and slope > cf["EMA_SLOPE_TREND"] and close > e200:
@@ -104,7 +115,7 @@ def universe_and_breadth(series, idxs, dts, min_turnover, min_universe=0):
             tot += 1; above += 1 if series[s].close[idxs[s]] > e else 0
     return turnover, (100.0 * above / tot if tot and tot >= min_universe else None)
 
-def compute_regime_table_fast(candles_by_symbol, decision_times, btc_symbol="BTCUSDT", min_turnover=60_000_000, variant="v1_draft"):
+def compute_regime_table_fast(candles_by_symbol, decision_times, btc_symbol="BTCUSDT", min_turnover=60_000_000, variant="v1_draft", reasons_out=None):
     """Same return shape as regime_series.compute_regime_table. Must be called with the decision times in the set; processed in time order."""
     cf = _cfg(variant)
     series = {s: CoinSeries(cs) for s, cs in candles_by_symbol.items()}
@@ -117,8 +128,12 @@ def compute_regime_table_fast(candles_by_symbol, decision_times, btc_symbol="BTC
         if btc_symbol not in idxs:
             continue
         turnover, breadth = universe_and_breadth(series, idxs, dts, min_turnover, cf["MIN_BREADTH_UNIVERSE"])
-        mreg = _market(series[btc_symbol], idxs[btc_symbol], breadth, state, cf)
+        mw = {}
+        mreg = _market(series[btc_symbol], idxs[btc_symbol], breadth, state, cf, mw)
         out["__market__"][dts] = mreg
+        if reasons_out is not None: reasons_out.setdefault("__market__", {})[dts] = mw.get("r", "?")
         for s, i in idxs.items():
-            out[s][dts] = _coin(s, series[s], i, mreg, turnover[s], state, cf)
+            cw = {}
+            out[s][dts] = _coin(s, series[s], i, mreg, turnover[s], state, cf, cw)
+            if reasons_out is not None: reasons_out.setdefault(s, {})[dts] = cw.get("r", "?")
     return out
