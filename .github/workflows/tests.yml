@@ -6,11 +6,13 @@ on:
     paths:
       - 'tests/**'
       - 'regime/**'
+      - 'data/**'
+      - 'backtest/**'
 
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,5 +29,15 @@ jobs:
 
       - name: Router tests
         run: python3 tests/test_router.py
+        env:
+          PYTHONPATH: .
+
+      - name: OKX client tests
+        run: python3 -m unittest tests.test_okx_client -v
+        env:
+          PYTHONPATH: .
+
+      - name: Deflated Sharpe tests
+        run: python3 -m unittest tests.test_deflated_sharpe -v
         env:
           PYTHONPATH: .
