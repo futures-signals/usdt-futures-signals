@@ -1,0 +1,603 @@
+import json
+import math
+import os
+import random
+import statistics
+
+HOUR_MS = 3600 * 1000
+DAY_MS = 24 * HOUR_MS
+
+FEE_RATE = 0.00055
+BASE_SLIPPAGE_LAMBDA = 0.0005
+
+PERIODS = {
+    "tune": (1609459200000, 1704067200000),
+    "validation": (1704067200000, 1735689600000),
+    "judgment": (1735689600000, 1767225600000),
+}
+
+def _load_universe_builder():
+    try:
+        from data.universe_pit import build_universe
+    except ImportError:
+        from universe_pit import build_universe
+    return build_universe
+
+def _load_funding_auto():
+    try:
+        from backtest.funding_v2 import funding_cost_auto
+    except ImportError:
+        try:
+            from funding_v2 import funding_cost_auto
+        except ImportError:
+            from backtest.funding import funding_cost_auto
+    return funding_cost_auto
+
+def _load_dsr():
+    try:
+        from deflated_sharpe import deflated_sharpe_ratio
+        return deflated_sharpe_ratio
+    except ImportError:
+        try:
+            from backtest.deflated_sharpe import deflated_sharpe_ratio
+            return deflated_sharpe_ratio
+        except ImportError:
+            return None
+
+def _deflated_sharpe_value(sharpe_per_trade, n_trades, n_trials=1):
+    fn = _load_dsr()
+    if fn is None:
+        return None
+    try:
+        return float(fn(sharpe_per_trade, n_trades, n_trials))
+    except TypeError:
+        pass
+    try:
+        return float(fn(sharpe=sharpe_per_trade, n=n_trades, n_trials=n_trials))
+    except TypeError:
+        pass
+    try:
+        return float(fn(sharpe_per_trade, n_trials, n_trades))
+    except TypeError:
+        pass
+    try:
+        return float(fn(sharpe_per_trade))
+    except Exception:
+        return None
+
+def _candle_ts(c):
+    return int(c[0])
+
+def _candle_open(c):
+    return float(c[1])
+
+def _candle_high(c):
+    return float(c[2])
+
+def _candle_low(c):
+    return float(c[3])
+
+def _candle_close(c):
+    return float(c[4])
+
+def _candle_quote(c):
+    try:
+        return float(c[7])
+    except (IndexError, ValueError, TypeError):
+        return 0.0
+
+def _is_confirmed(c):
+    if len(c) != 9:
+        return False
+    return c[8] == "1" or c[8] == 1
+
+def _closed_candles_up_to(candles, t):
+    out = []
+    for c in candles:
+        if not _is_confirmed(c):
+            continue
+        if _candle_ts(c) + HOUR_MS <= t:
+            out.append(c)
+    return out
+
+def _slippage_rate(candle, trade_size_usd, slippage_multiplier=1.0, lam=BASE_SLIPPAGE_LAMBDA):
+    close = _candle_close(candle)
+    if close <= 0:
+        return 0.0
+    spread_proxy = (_candle_high(candle) - _candle_low(candle)) / close
+    half_spread = 0.5 * spread_proxy
+    turnover = _candle_quote(candle)
+    if turnover and turnover > 0:
+        impact = lam * (float(trade_size_usd) / turnover)
+    else:
+        impact = lam
+    return (half_spread + impact) * float(slippage_multiplier)
+
+def run_backtest(
+    candles,
+    strategy,
+    regime="RANGE",
+    start_ts=None,
+    end_ts=None,
+    trade_size_usd=1000.0,
+    max_holding_hours=24,
+    slippage_multiplier=2.0,
+    assumed_rate_per_8h=0.0001,
+    funding_interval_hours=8,
+    settlements=None,
+    coverage_start_ts=None,
+    coverage_end_ts=None,
+):
+    if start_ts is None:
+        start_ts = _candle_ts(candles[0]) if candles else 0
+    if end_ts is None:
+        end_ts = _candle_ts(candles[-1]) + HOUR_MS if candles else 0
+    funding_auto = _load_funding_auto()
+    trades = []
+    sorted_candles = sorted([c for c in candles if _is_confirmed(c)], key=_candle_ts)
+    sorted_candles = [c for c in sorted_candles if start_ts <= _candle_ts(c) < end_ts]
+    for idx, candle in enumerate(sorted_candles):
+        t = _candle_ts(candle)
+        if t + HOUR_MS > end_ts:
+            continue
+        visible = _closed_candles_up_to(sorted_candles, t + HOUR_MS)
+        visible = [c for c in visible if _candle_ts(c) <= t]
+        sig = strategy.signal(visible, regime)
+        if sig is None:
+            continue
+        side = str(sig.get("side", "")).strip().lower()
+        if side not in ("long", "short"):
+            continue
+        stop = sig.get("stop")
+        targets = sig.get("targets") or []
+        if stop is None or not targets:
+            continue
+        stop = float(stop)
+        target = float(targets[0])
+        if idx + 1 >= len(sorted_candles):
+            continue
+        entry_candle = sorted_candles[idx + 1]
+        entry_ts = _candle_ts(entry_candle)
+        entry_price_raw = _candle_open(entry_candle)
+        if entry_price_raw <= 0:
+            continue
+        entry_slip = _slippage_rate(entry_candle, trade_size_usd, slippage_multiplier)
+        if side == "long":
+            entry_price = entry_price_raw * (1.0 + entry_slip)
+        else:
+            entry_price = entry_price_raw * (1.0 - entry_slip)
+        if side == "long" and not (stop < entry_price < target):
+            continue
+        if side == "short" and not (target < entry_price < stop):
+            continue
+        exit_price = None
+        exit_ts = None
+        exit_reason = "max_holding"
+        max_idx = min(len(sorted_candles) - 1, idx + 1 + int(max_holding_hours))
+        for j in range(idx + 1, max_idx + 1):
+            c = sorted_candles[j]
+            high = _candle_high(c)
+            low = _candle_low(c)
+            hit_stop = False
+            hit_target = False
+            if side == "long":
+                if low <= stop:
+                    hit_stop = True
+                if high >= target:
+                    hit_target = True
+            else:
+                if high >= stop:
+                    hit_stop = True
+                if low <= target:
+                    hit_target = True
+            if hit_stop and hit_target:
+                exit_price = stop
+                exit_ts = _candle_ts(c)
+                exit_reason = "stop_first"
+                break
+            if hit_stop:
+                exit_price = stop
+                exit_ts = _candle_ts(c)
+                exit_reason = "stop"
+                break
+            if hit_target:
+                exit_price = target
+                exit_ts = _candle_ts(c)
+                exit_reason = "target"
+                break
+            if j == max_idx:
+                exit_price = _candle_close(c)
+                exit_ts = _candle_ts(c)
+                exit_reason = "max_holding"
+                break
+        if exit_price is None or exit_ts is None:
+            continue
+        exit_candle = None
+        for c in sorted_candles:
+            if _candle_ts(c) == exit_ts:
+                exit_candle = c
+                break
+        if exit_candle is None:
+            exit_candle = entry_candle
+        exit_slip = _slippage_rate(exit_candle, trade_size_usd, slippage_multiplier)
+        if exit_reason in ("stop", "stop_first", "target"):
+            exec_exit = float(exit_price)
+        else:
+            if side == "long":
+                exec_exit = float(exit_price) * (1.0 - exit_slip)
+            else:
+                exec_exit = float(exit_price) * (1.0 + exit_slip)
+        if side == "long":
+            gross = (exec_exit - entry_price) / entry_price
+        else:
+            gross = (entry_price - exec_exit) / entry_price
+        fees = 2.0 * FEE_RATE
+        funding_result = funding_auto(
+            side,
+            entry_ts,
+            exit_ts + HOUR_MS,
+            settlements if settlements is not None else [],
+            assumed_rate_per_8h,
+            interval_hours=funding_interval_hours,
+            coverage_start_ts=coverage_start_ts,
+            coverage_end_ts=coverage_end_ts,
+        )
+        if isinstance(funding_result, dict):
+            funding_cost = float(funding_result.get("cost", 0.0))
+            funding_source = str(funding_result.get("funding_source", "assumed"))
+        else:
+            funding_cost = float(funding_result)
+            funding_source = "assumed"
+        net = gross - fees - funding_cost
+        trades.append(
+            {
+                "side": side,
+                "entry_ts": entry_ts,
+                "exit_ts": exit_ts + HOUR_MS,
+                "entry_price": entry_price,
+                "exit_price": exec_exit,
+                "stop": stop,
+                "target": target,
+                "exit_reason": exit_reason,
+                "gross_return": gross,
+                "fees": fees,
+                "funding_cost": funding_cost,
+                "funding_source": funding_source,
+                "net_return": net,
+            }
+        )
+    return trades
+
+def run_walk_forward(
+    candles_by_symbol,
+    strategy_factory,
+    trade_size_usd=1000.0,
+    max_holding_hours=24,
+    slippage_multiplier=2.0,
+    assumed_rate_per_8h=0.0001,
+    funding_interval_hours=8,
+    settlements_by_symbol=None,
+    coverage_start_ts=None,
+    coverage_end_ts=None,
+):
+    build_universe = _load_universe_builder()
+    results = {}
+    for period_name, (p_start, p_end) in PERIODS.items():
+        period_trades = []
+        for symbol in sorted(candles_by_symbol.keys()):
+            candles = candles_by_symbol.get(symbol) or []
+            in_period = [c for c in candles if _is_confirmed(c) and p_start <= _candle_ts(c) < p_end]
+            if not in_period:
+                continue
+            universe = build_universe({symbol: candles}, in_period[0][0] + HOUR_MS) if False else None
+            strategy = strategy_factory(symbol)
+            trades = run_backtest(
+                in_period,
+                strategy,
+                start_ts=p_start,
+                end_ts=p_end,
+                trade_size_usd=trade_size_usd,
+                max_holding_hours=max_holding_hours,
+                slippage_multiplier=slippage_multiplier,
+                assumed_rate_per_8h=assumed_rate_per_8h,
+                funding_interval_hours=funding_interval_hours,
+                settlements=(settlements_by_symbol or {}).get(symbol),
+                coverage_start_ts=coverage_start_ts,
+                coverage_end_ts=coverage_end_ts,
+            )
+            for tr in trades:
+                tr["symbol"] = symbol
+                tr["period"] = period_name
+            period_trades.extend(trades)
+        results[period_name] = period_trades
+    return results
+
+def _max_drawdown(returns):
+    if not returns:
+        return 0.0
+    equity = 1.0
+    peak = 1.0
+    max_dd = 0.0
+    for r in returns:
+        equity *= 1.0 + float(r)
+        if equity > peak:
+            peak = equity
+        if peak > 0:
+            dd = (peak - equity) / peak
+            if dd > max_dd:
+                max_dd = dd
+    return max_dd
+
+def _sharpe_per_trade(returns):
+    if len(returns) < 2:
+        return 0.0
+    mean = statistics.mean(returns)
+    stdev = statistics.pstdev(returns)
+    if stdev == 0:
+        return 0.0
+    return mean / stdev
+
+def _profit_factor(returns):
+    wins = sum(r for r in returns if r > 0)
+    losses = -sum(r for r in returns if r < 0)
+    if losses == 0:
+        return float("inf") if wins > 0 else 0.0
+    return wins / losses
+
+def bootstrap_mean_zero(returns, n_iter=5000, seed=12345):
+    if len(returns) < 2:
+        return {"p_value": 1.0, "observed_sharpe": 0.0, "n_iter": int(n_iter)}
+    rng = random.Random(seed)
+    observed = _sharpe_per_trade(returns)
+    mean = statistics.mean(returns)
+    centered = [r - mean for r in returns]
+    n = len(centered)
+    count_ge = 0
+    for _ in range(int(n_iter)):
+        sample = [rng.choice(centered) for _ in range(n)]
+        s = _sharpe_per_trade(sample)
+        if s >= observed:
+            count_ge += 1
+    p = (count_ge + 1) / (int(n_iter) + 1)
+    return {"p_value": p, "observed_sharpe": observed, "n_iter": int(n_iter)}
+
+def random_signal_test(
+    candles,
+    strategy,
+    n_random=200,
+    seed=999,
+    trade_size_usd=1000.0,
+    max_holding_hours=24,
+    slippage_multiplier=2.0,
+    assumed_rate_per_8h=0.0001,
+    funding_interval_hours=8,
+    settlements=None,
+    coverage_start_ts=None,
+    coverage_end_ts=None,
+):
+    real_trades = run_backtest(
+        candles,
+        strategy,
+        trade_size_usd=trade_size_usd,
+        max_holding_hours=max_holding_hours,
+        slippage_multiplier=slippage_multiplier,
+        assumed_rate_per_8h=assumed_rate_per_8h,
+        funding_interval_hours=funding_interval_hours,
+        settlements=settlements,
+        coverage_start_ts=coverage_start_ts,
+        coverage_end_ts=coverage_end_ts,
+    )
+    if not real_trades:
+        return {"p_value": 1.0, "observed_sharpe": 0.0, "n_random": int(n_random), "n_real_trades": 0}
+    observed = _sharpe_per_trade([t["net_return"] for t in real_trades])
+    rng = random.Random(seed)
+    count_ge = 0
+    for i in range(int(n_random)):
+        rand_strategy = RandomSignalStrategy(seed=seed + 1000 + i)
+        rand_trades = run_backtest(
+            candles,
+            rand_strategy,
+            trade_size_usd=trade_size_usd,
+            max_holding_hours=max_holding_hours,
+            slippage_multiplier=slippage_multiplier,
+            assumed_rate_per_8h=assumed_rate_per_8h,
+            funding_interval_hours=funding_interval_hours,
+            settlements=settlements,
+            coverage_start_ts=coverage_start_ts,
+            coverage_end_ts=coverage_end_ts,
+        )
+        if not rand_trades:
+            continue
+        s = _sharpe_per_trade([t["net_return"] for t in rand_trades])
+        if s >= observed:
+            count_ge += 1
+    p = (count_ge + 1) / (int(n_random) + 1)
+    return {"p_value": p, "observed_sharpe": observed, "n_random": int(n_random), "n_real_trades": len(real_trades)}
+
+def evaluate(trades, n_trials=1, bootstrap=None, random_test=None, gates=None):
+    returns = [float(t["net_return"]) for t in trades]
+    n = len(returns)
+    sharpe = _sharpe_per_trade(returns) if n >= 2 else 0.0
+    pf = _profit_factor(returns)
+    max_dd = _max_drawdown(returns)
+    assumed = sum(1 for t in trades if str(t.get("funding_source", "assumed")) == "assumed")
+    assumed_share = (assumed / n) if n else 0.0
+    dsr = _deflated_sharpe_value(sharpe, n, n_trials=n_trials)
+    if gates is None:
+        gates = {
+            "min_trades_total": 120,
+            "min_trades_judgment": 40,
+            "sharpe_per_trade_gt": 0.15,
+            "dsr_gt": 0.95,
+            "max_drawdown_lt": 0.25,
+            "bootstrap_p_lt": 0.05,
+            "random_p_lt": 0.05,
+        }
+    judgment_trades = [t for t in trades if t.get("period") == "judgment"]
+    judgment_returns = [float(t["net_return"]) for t in judgment_trades]
+    judgment_profitable = sum(judgment_returns) > 0 if judgment_returns else False
+    gate_results = {}
+    gate_results["min_trades_total"] = {
+        "passed": n >= int(gates["min_trades_total"]),
+        "value": n,
+        "threshold": int(gates["min_trades_total"]),
+        "reason": "total trades %d, need >= %d" % (n, int(gates["min_trades_total"])),
+    }
+    gate_results["min_trades_judgment"] = {
+        "passed": len(judgment_trades) >= int(gates["min_trades_judgment"]),
+        "value": len(judgment_trades),
+        "threshold": int(gates["min_trades_judgment"]),
+        "reason": "judgment trades %d, need >= %d" % (len(judgment_trades), int(gates["min_trades_judgment"])),
+    }
+    gate_results["sharpe_per_trade"] = {
+        "passed": sharpe > float(gates["sharpe_per_trade_gt"]),
+        "value": sharpe,
+        "threshold": float(gates["sharpe_per_trade_gt"]),
+        "reason": "sharpe per trade %.4f, need > %.4f" % (sharpe, float(gates["sharpe_per_trade_gt"])),
+    }
+    if dsr is None:
+        gate_results["deflated_sharpe"] = {
+            "passed": False,
+            "value": None,
+            "threshold": float(gates["dsr_gt"]),
+            "reason": "deflated_sharpe unavailable, cannot pass",
+        }
+    else:
+        gate_results["deflated_sharpe"] = {
+            "passed": dsr > float(gates["dsr_gt"]),
+            "value": dsr,
+            "threshold": float(gates["dsr_gt"]),
+            "reason": "DSR %.4f, need > %.4f" % (dsr, float(gates["dsr_gt"])),
+        }
+    gate_results["max_drawdown"] = {
+        "passed": max_dd < float(gates["max_drawdown_lt"]),
+        "value": max_dd,
+        "threshold": float(gates["max_drawdown_lt"]),
+        "reason": "max drawdown %.4f, need < %.4f" % (max_dd, float(gates["max_drawdown_lt"])),
+    }
+    gate_results["judgment_profitable"] = {
+        "passed": bool(judgment_profitable),
+        "value": sum(judgment_returns),
+        "threshold": 0.0,
+        "reason": "judgment net %.4f, need > 0" % sum(judgment_returns),
+    }
+    if bootstrap is not None:
+        gate_results["bootstrap_mean_zero"] = {
+            "passed": float(bootstrap.get("p_value", 1.0)) < float(gates["bootstrap_p_lt"]),
+            "value": float(bootstrap.get("p_value", 1.0)),
+            "threshold": float(gates["bootstrap_p_lt"]),
+            "reason": "bootstrap p %.4f, need < %.4f" % (float(bootstrap.get("p_value", 1.0)), float(gates["bootstrap_p_lt"])),
+        }
+    else:
+        gate_results["bootstrap_mean_zero"] = {
+            "passed": False,
+            "value": None,
+            "threshold": float(gates["bootstrap_p_lt"]),
+            "reason": "bootstrap not run, cannot pass",
+        }
+    if random_test is not None:
+        gate_results["random_signal"] = {
+            "passed": float(random_test.get("p_value", 1.0)) < float(gates["random_p_lt"]),
+            "value": float(random_test.get("p_value", 1.0)),
+            "threshold": float(gates["random_p_lt"]),
+            "reason": "random-signal p %.4f, need < %.4f" % (float(random_test.get("p_value", 1.0)), float(gates["random_p_lt"])),
+        }
+    else:
+        gate_results["random_signal"] = {
+            "passed": False,
+            "value": None,
+            "threshold": float(gates["random_p_lt"]),
+            "reason": "random-signal test not run, cannot pass",
+        }
+    overall = all(g["passed"] for g in gate_results.values())
+    return {
+        "n_trades": n,
+        "n_trades_judgment": len(judgment_trades),
+        "sharpe_per_trade": sharpe,
+        "profit_factor": pf,
+        "max_drawdown": max_dd,
+        "total_net": sum(returns),
+        "assumed_share": assumed_share,
+        "assumed_count": assumed,
+        "deflated_sharpe": dsr,
+        "gates": gate_results,
+        "verdict": "PASS" if overall else "FAIL",
+    }
+
+def append_trial_log(entry, trial_log_path):
+    if not trial_log_path:
+        raise ValueError("trial_log_path is required: evaluation cannot run without logging")
+    directory = os.path.dirname(os.path.abspath(trial_log_path))
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    existing = []
+    if os.path.exists(trial_log_path):
+        try:
+            with open(trial_log_path, "r", encoding="utf-8") as f:
+                existing = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            existing = []
+    if not isinstance(existing, list):
+        existing = [existing]
+    existing.append(entry)
+    with open(trial_log_path, "w", encoding="utf-8") as f:
+        json.dump(existing, f, indent=2, ensure_ascii=False)
+    return entry
+
+def evaluate_and_log(
+    trades,
+    candidate,
+    trial_log_path,
+    n_trials=1,
+    bootstrap=None,
+    random_test=None,
+    gates=None,
+    extra=None,
+):
+    if not trial_log_path:
+        raise ValueError("trial_log_path is required: evaluation cannot run without logging")
+    if not candidate:
+        raise ValueError("candidate is required for trial log")
+    result = evaluate(trades, n_trials=n_trials, bootstrap=bootstrap, random_test=random_test, gates=gates)
+    entry = {
+        "candidate": str(candidate),
+        "verdict": result["verdict"],
+        "n_trades": result["n_trades"],
+        "n_trades_judgment": result["n_trades_judgment"],
+        "sharpe_per_trade": result["sharpe_per_trade"],
+        "profit_factor": result["profit_factor"],
+        "max_drawdown": result["max_drawdown"],
+        "total_net": result["total_net"],
+        "assumed_share": result["assumed_share"],
+        "deflated_sharpe": result["deflated_sharpe"],
+        "gates": result["gates"],
+        "extra": extra or {},
+    }
+    append_trial_log(entry, trial_log_path)
+    return result
+
+class RandomSignalStrategy:
+    def __init__(self, seed=12345, every_n=50):
+        self._rng = random.Random(seed)
+        self._every_n = int(every_n)
+        self._count = 0
+
+    def signal(self, candles_up_to_t, regime):
+        self._count += 1
+        if self._count % self._every_n != 0:
+            return None
+        if not candles_up_to_t:
+            return None
+        last = candles_up_to_t[-1]
+        close = _candle_close(last)
+        side = self._rng.choice(["long", "short"])
+        if side == "long":
+            stop = close * 0.99
+            targets = [close * 1.01]
+        else:
+            stop = close * 1.01
+            targets = [close * 0.99]
+        return {"side": side, "entry_ts": _candle_ts(last) + HOUR_MS, "stop": stop, "targets": targets}
+
+class DummyRandomStrategy(RandomSignalStrategy):
+    pass
