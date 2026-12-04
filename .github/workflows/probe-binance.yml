@@ -1,0 +1,22 @@
+name: Probe Binance (temp)
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Klines 1h file download
+        run: |
+          curl -s -o k.zip -w "HTTP %{http_code} size %{size_download}\n" https://data.binance.vision/data/futures/um/daily/klines/BTCUSDT/1h/BTCUSDT-1h-2026-12-01.zip
+          unzip -p k.zip | head -3; unzip -p k.zip | wc -l
+      - name: Metrics file download
+        run: |
+          curl -s -o m.zip -w "HTTP %{http_code} size %{size_download}\n" https://data.binance.vision/data/futures/um/daily/metrics/BTCUSDT/BTCUSDT-metrics-2026-12-01.zip
+          unzip -p m.zip | head -3; unzip -p m.zip | wc -l
+      - name: data-api.binance.vision ping
+        run: curl -s -m 15 -w "\nHTTP %{http_code}\n" https://data-api.binance.vision/api/v3/ping
+      - name: fapi.binance.com ping
+        run: curl -s -m 15 -w "\nHTTP %{http_code}\n" https://fapi.binance.com/fapi/v1/ping
+      - name: fstream websocket handshake
+        run: |
+          curl -s -i -m 6 --http1.1 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" https://fstream.binance.com/ws/btcusdt@aggTrade | head -c 400 | strings | head -8 || true
+          echo "exit done"
